@@ -51,20 +51,33 @@ function vNoise(x, z) {
   return (a + (b - a) * ux) * (1 - uz) + (c + (d - c) * ux) * uz;
 }
 
-// Sharp angular ridged bedrock relief (crisp chiseled arêtes, fracture ribs & crag spines!)
+// Fast piecewise-linear triangle noise (produces sharp knife-edge rock creases instead of rounded hills!)
+function sharpNoise(x, z) {
+  const ix = Math.floor(x);
+  const iz = Math.floor(z);
+  const fx = x - ix;
+  const fz = z - iz;
+  const a = hash2(ix, iz);
+  const b = hash2(ix + 1, iz);
+  const c = hash2(ix, iz + 1);
+  const d = hash2(ix + 1, iz + 1);
+  return (a + (b - a) * fx) * (1 - fz) + (c + (d - c) * fx) * fz;
+}
+
+// Sharp angular ridged bedrock relief (knife-edged arêtes, fracture ribs & faceted crag spines!)
 function ridgedBedrock(x, z) {
   let sum = 0;
-  let amp = 0.60;
+  let amp = 0.62;
   let freq = 1.0;
   let weight = 1.0;
   for (let i = 0; i < 3; i++) {
-    const n = 1.0 - Math.abs(vNoise(x * freq, z * freq) * 2.0 - 1.0);
-    // Higher exponent sharpens crests into crisp angular rock edges instead of soft rounded hills
-    const s = Math.pow(n, 2.45) * weight;
-    weight = clamp(s * 2.1, 0.18, 1.0);
+    // Use piecewise-linear sharpNoise for crisp angular rock ridges rather than smooth rounded waves
+    const n = 1.0 - Math.abs(sharpNoise(x * freq, z * freq) * 2.0 - 1.0);
+    const s = Math.pow(n, 2.8) * weight;
+    weight = clamp(s * 2.25, 0.16, 1.0);
     sum += s * amp;
-    freq *= 2.24;
-    amp *= 0.47;
+    freq *= 2.28;
+    amp *= 0.46;
   }
   return sum;
 }
@@ -226,23 +239,24 @@ export function getElevation(wx, wz) {
       const rawGrad = Math.hypot(eR - eL, eU - eD) / 40.0;
       const steepnessMask = smoothstep((rawGrad - 0.31) / 0.36);
 
-      const warpX = vNoise(wx * 0.036 + 5.1, wz * 0.036 - 2.4) * 1.5;
-      const warpZ = vNoise(wx * 0.036 - 3.7, wz * 0.036 + 6.2) * 1.5;
-      const u = wx * 0.058 + wz * 0.024 + warpX;
-      const v = wz * 0.058 - wx * 0.024 + warpZ;
+      const warpX = sharpNoise(wx * 0.038 + 5.1, wz * 0.038 - 2.4) * 1.4;
+      const warpZ = sharpNoise(wx * 0.038 - 3.7, wz * 0.038 + 6.2) * 1.4;
+      const u = wx * 0.064 + wz * 0.026 + warpX;
+      const v = wz * 0.064 - wx * 0.026 + warpZ;
       const ridge = ridgedBedrock(u + 3.7, v - 1.9);
-      const sharpCrest = Math.pow(clamp((ridge - 0.24) / 0.76, 0, 1), 1.35);
-      const cragLift = (sharpCrest * 4.5 - 0.55) * steepnessMask * rockAllowance;
+      const sharpCrest = Math.pow(clamp((ridge - 0.20) / 0.80, 0, 1), 1.45);
+      // Angular jagged crag lift along steep alpine ridges & cirque headwalls
+      const cragLift = (sharpCrest * 5.2 - 0.65) * steepnessMask * rockAllowance;
 
       y += cragLift;
     }
 
-    // Continuous carved skiable snow couloirs flanked by sharper monolithic bedrock chute walls
+    // Continuous carved skiable snow couloirs flanked by razor-sharp monolithic bedrock chute walls
     if (ci.insideChute > 0.01) {
-      y -= 0.72 * ci.insideChute * smoothstep((realM - 1880) / 140);
+      y -= 0.75 * ci.insideChute * smoothstep((realM - 1880) / 140);
     } else if (ci.nearWall > 0.02) {
-      const wallCrag = 0.75 + Math.pow(ridgedBedrock(wx * 0.11, wz * 0.11), 1.2) * 1.65;
-      y += ci.nearWall * wallCrag * 1.95 * smoothstep((realM - 1930) / 170);
+      const wallCrag = 0.82 + Math.pow(ridgedBedrock(wx * 0.13, wz * 0.13), 1.25) * 1.9;
+      y += ci.nearWall * wallCrag * 2.15 * smoothstep((realM - 1920) / 160);
     }
   }
 

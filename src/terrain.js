@@ -234,10 +234,17 @@ function createSnowOverRockMaterial(maskTex, detailTex, fallbackTex) {
           for (int i = 0; i < 3; i++) {
             float n = 1.0 - abs(vnoise3(p) * 2.0 - 1.0);
             v += n * n * n * a;
-            p = p * 2.22 + vec3(4.1, 9.7, 2.3);
+            p = p * 2.24 + vec3(4.1, 9.7, 2.3);
             a *= 0.46;
           }
           return v;
+        }
+
+        // Sharp directional fracture crevices (anisotropic granite jointing — ZERO cobblestone/mud web!)
+        float graniteJoint3(vec3 p) {
+          float n1 = 1.0 - abs(vnoise3(p) * 2.0 - 1.0);
+          float n2 = 1.0 - abs(vnoise3(p * 2.18 + vec3(6.3, 2.7, 11.4)) * 2.0 - 1.0);
+          return pow(n1, 2.6) * 0.65 + pow(n2, 3.0) * 0.35;
         }
 
         // Soft world-space multi-scale snow trough undulation (constant world axes — ZERO striation!)
@@ -277,36 +284,51 @@ function createSnowOverRockMaterial(maskTex, detailTex, fallbackTex) {
         float slopeY = smoothNorm.y;
         float elevM = 465.0 + vWorldPos.y * 10.0;
 
-        // 1. SHARP CHISELED SELKIRK GRANITE BEDROCK (angular cracks, crystal facets, sharp ledges!)
+        // 1. SHARP DIRECTIONAL SELKIRK GRANITE BEDROCK (tectonic jointing, crisp angular cleavage — ZERO cobblestone rings!)
         vec3 rockWarp = vec3(
-          fbm3(vWorldPos * 0.08 + vec3(3.1, 1.7, 8.4)),
-          fbm3(vWorldPos * 0.08 + vec3(11.3, 6.2, 2.9)),
-          fbm3(vWorldPos * 0.08 + vec3(5.8, 9.4, 14.1))
+          fbm3(vWorldPos * 0.065 + vec3(3.1, 1.7, 8.4)),
+          fbm3(vWorldPos * 0.065 + vec3(11.3, 6.2, 2.9)),
+          fbm3(vWorldPos * 0.065 + vec3(5.8, 9.4, 14.1))
         );
-        vec3 rockCoord = vWorldPos * 0.16 + rockWarp * 1.45;
-        float rockMacro = fbm3(rockCoord);
-        float sharpCrack = sharpRidged3(vWorldPos * 0.36 + rockWarp * 1.55);
-        float fineShard = sharpRidged3(vWorldPos * 0.92 + rockWarp * 0.75);
-        // Steep crisp angular rock heightfield for sharp faceted normal shading
-        float rockMicroHeight = rockMacro * 0.28 + sharpCrack * 0.44 + fineShard * 0.28;
+        // Two non-orthogonal geological cleavage directions (tilted granite bedding + steep dihedral cross-joints!)
+        vec3 jointCoordA = vec3(
+          vWorldPos.x * 0.19 + vWorldPos.y * 0.14,
+          vWorldPos.y * 0.34 - vWorldPos.x * 0.11,
+          vWorldPos.z * 0.19
+        ) + rockWarp * 1.15;
+        vec3 jointCoordB = vec3(
+          vWorldPos.x * 0.34 - vWorldPos.z * 0.24,
+          vWorldPos.y * 0.22 + vWorldPos.z * 0.16,
+          vWorldPos.z * 0.34 + vWorldPos.x * 0.24
+        ) + rockWarp * 0.85;
 
-        vec3 rockDark  = vec3(0.11, 0.135, 0.175);
-        vec3 rockMid   = vec3(0.25, 0.29, 0.35);
-        vec3 rockEdge  = vec3(0.49, 0.54, 0.60);
-        vec3 bedrockCol = mix(rockDark, rockMid, smoothstep(0.18, 0.76, rockMacro));
-        // Sharp bright mineral ridges along angular fracture crests
-        bedrockCol = mix(bedrockCol, rockEdge, smoothstep(0.42, 0.82, fineShard) * 0.58);
-        // Deep dark angular fracture seams
-        bedrockCol *= mix(0.45, 1.18, smoothstep(0.10, 0.72, sharpCrack));
+        float rockMacro = fbm3(vWorldPos * 0.13 + rockWarp * 1.35);
+        float jointA = graniteJoint3(jointCoordA);
+        float jointB = graniteJoint3(jointCoordB);
+        float fineShard = sharpRidged3(vWorldPos * 0.88 + rockWarp * 0.72);
 
-        // 2. ORGANIC SNOW-COVERING-SHARP-BEDROCK + LIFT-LINE ROCK OUTCROPS!
-        float windDrift = (fbm3(vWorldPos * 0.055 + vec3(2.4, 0.0, 5.1)) - 0.5) * 0.14;
-        float fineDrift = (fbm3(vWorldPos * 0.24) - 0.5) * 0.055;
+        // Chiseled angular planar heightfield: sharp rock ridges & stepped tectonic blocks
+        float rockMicroHeight = jointA * 0.42 + jointB * 0.34 + fineShard * 0.24;
+
+        vec3 rockCrevice = vec3(0.11, 0.135, 0.175);
+        vec3 rockDark    = vec3(0.20, 0.235, 0.285);
+        vec3 rockMid     = vec3(0.34, 0.385, 0.445);
+        vec3 rockLight   = vec3(0.55, 0.60, 0.66);
+
+        // Natural weathered Canadian Selkirk granite tonal variation across broad rock slabs
+        vec3 bedrockCol = mix(rockDark, rockMid, smoothstep(0.22, 0.78, rockMacro));
+        // Sharp bright quartz/granite facets catching winter sun along angular fracture ridges
+        bedrockCol = mix(bedrockCol, rockLight, smoothstep(0.45, 0.86, jointA * 0.55 + fineShard * 0.45) * 0.52);
+        // Deep dark shadowed tectonic cracks & vertical dihedral crevices
+        float creviceShadow = smoothstep(0.06, 0.58, jointB * 0.6 + jointA * 0.4);
+        bedrockCol = mix(rockCrevice, bedrockCol, mix(0.48, 1.0, creviceShadow));
+
+        // 2. CRISP SNOW-COVERING-SHARP-BEDROCK!
+        float windDrift = (fbm3(vWorldPos * 0.055 + vec3(2.4, 0.0, 5.1)) - 0.5) * 0.13;
+        float fineDrift = (fbm3(vWorldPos * 0.24) - 0.5) * 0.045;
         float highAlpineFactor = smoothstep(1820.0, 2100.0, elevM);
 
-        float snowThreshold = mix(0.70, 0.79, highAlpineFactor) + wallMask * 0.055;
-        // Steep lift-line cliff bands expose crisp bedrock naturally on genuinely steep pitches;
-        // discrete sharp 3D rock outcrops along lift lines are modeled as true 3D snow-draped bedrock geometry!
+        float snowThreshold = mix(0.70, 0.79, highAlpineFactor) + wallMask * 0.058;
         float liftSteep = smoothstep(0.90, 0.78, slopeY) * smoothstep(900.0, 1450.0, elevM);
         float liftJagged = sharpRidged3(vWorldPos * 0.42 + rockWarp * 0.8);
         float liftRockBreak = liftMask * liftSteep * smoothstep(0.45, 0.72, liftJagged) * 0.28;
@@ -315,11 +337,11 @@ function createSnowOverRockMaterial(maskTex, detailTex, fallbackTex) {
           slopeY + windDrift + fineDrift + chuteMask * 0.28 + groomedMask * 0.22 + pisteMask * 0.10
           - liftRockBreak;
 
-        // Sharper, crisper snow-over-rock edge break so alpine rocks read angular & chiseled!
-        float snowCover = smoothstep(snowThreshold - 0.025, snowThreshold + 0.018, effectiveFlatness);
+        // Crisp organic snow-break line where thick white snow meets sharp angular granite!
+        float snowCover = smoothstep(snowThreshold - 0.018, snowThreshold + 0.014, effectiveFlatness);
 
-        // Organic snow caught on flat rock shelves/pockets (never periodic stripes)
-        float pocketSnow = smoothstep(0.66, 0.88, rockMacro + windDrift * 1.2) * smoothstep(0.54, 0.80, slopeY) * 0.45;
+        // Natural snow caught cleanly on flatter stepped granite ledges (ZERO mud-crack bleed!)
+        float pocketSnow = smoothstep(0.64, 0.85, rockMacro + windDrift * 1.1) * smoothstep(0.55, 0.79, slopeY) * 0.48;
         snowCover = clamp(max(snowCover, pocketSnow), 0.0, 1.0);
 
         // 3. SOFT WORLD-SPACE MOGUL TROUGH UNDERLAY (pairs with real 3D instanced snow moguls!)
@@ -378,13 +400,13 @@ function createSnowOverRockMaterial(maskTex, detailTex, fallbackTex) {
         float det = dot(dPosX, r1);
         float invDet = sign(det) / max(abs(det), 1e-6);
 
-        // 1. Sharp angular rock facet micro-normals on EXPOSED BEDROCK!
+        // 1. Razor-sharp directional granite cleavage normals on EXPOSED BEDROCK!
         float dHdx = dFdx(rockMicroHeight);
         float dHdy = dFdy(rockMicroHeight);
         vec3 rockSurfGrad = (dHdx * r1 + dHdy * r2) * invDet;
-        // Blend toward crisp geometric facet normal on bare rock so cliffs look sharp & angular, never blurry!
-        vec3 sharpRockBase = normalize(mix(smoothNorm, geoNorm, 0.36));
-        vec3 rockDetailN = normalize(sharpRockBase - rockSurfGrad * 0.92);
+        // Blend strongly toward planar geoNorm on bare rock so cliffs look sharply chiseled & faceted!
+        vec3 sharpRockBase = normalize(mix(smoothNorm, geoNorm, 0.62));
+        vec3 rockDetailN = normalize(sharpRockBase - rockSurfGrad * 1.25);
 
         // 2. Crisp 3D-lit mogul bump normals on lift lines & less-popular ungroomed routes!
         float dMdx = dFdx(mogulDome);
@@ -401,7 +423,7 @@ function createSnowOverRockMaterial(maskTex, detailTex, fallbackTex) {
       );
   };
 
-  mat.customProgramCacheKey = () => 'revelstoke-snow-sharp-rock-moguls-v4';
+  mat.customProgramCacheKey = () => 'revelstoke-snow-sharp-rock-moguls-v6';
   return mat;
 }
 
@@ -459,77 +481,144 @@ function buildAsymmetricMogulGeometry() {
 }
 
 // ============================================================================
-// Real 3D Sharp Snow-Draped Bedrock Outcrops Along Steep Lift Lines
-// Emerges monolithically from the slope: sharp angular dark granite faces pointing downhill,
-// with bright snow draped cleanly over flat/uphill ledges (NOT round stones sitting on snow!).
+// Real 3D Jagged Multi-Slab Fractured Selkirk Granite Crag Geometry
+// Built from 3 intersecting, tilted, knife-edged tectonic granite slabs (NEVER a round blob
+// or simple symmetrical cone!): sharp vertical downhill cleavage faces + crisp flat
+// snow-draped top shelves & uphill snow-drift ramps that bury monolithically into the slope.
 // ============================================================================
 function buildSharpLiftOutcropGeometry() {
-  // Chiseled angular prism/crag built from a low-segment faceted cone-wedge
-  const raw = new THREE.ConeGeometry(0.92, 1.25, 6, 3);
-  const geo = raw.toNonIndexed();
-  raw.dispose();
+  const parts = [];
 
-  const pos = geo.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    let x = pos.getX(i);
-    let y = pos.getY(i); // [-0.625 .. +0.625]
-    let z = pos.getZ(i);
+  // Helper: create one razor-edged fractured tectonic granite slab/fin
+  function makeGraniteSlab({ w, h, d, tx, ty, tz, rx, ry, rz, shearZ, peakSkewX, seed }) {
+    // 5-sided angular sheared prism -> crisp chiseled dihedral rock planes!
+    const raw = new THREE.CylinderGeometry(0.18, 1.0, 1.0, 5, 2, false);
+    const geo = raw.toNonIndexed();
+    raw.dispose();
 
-    const hNorm = clamp((y + 0.625) / 1.25, 0, 1);
-    // Asymmetric shark-fin geological wedge:
-    // - Sharp chiseled ridge leaning slightly downhill (+Z)
-    // - Elongated uphill bedrock shoulder (-Z) that buries smoothly into the snowpack
-    // - Crisp angular facets with deterministic fracture offsets
-    const facet = Math.sin(x * 7.3 + z * 5.1) * 0.14 + Math.cos(x * 4.2 - z * 6.8) * 0.11;
-    const ridgeLeanZ = hNorm * 0.34;
-    const stretchZ = z < 0 ? 1.55 : 0.76;
-    const stretchX = 1.22 - hNorm * 0.25;
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      let x = pos.getX(i);
+      let y = pos.getY(i); // [-0.5 .. +0.5]
+      let z = pos.getZ(i);
 
-    x = x * stretchX * (1.0 + facet * (1.0 - hNorm * 0.3));
-    z = z * stretchZ + ridgeLeanZ + facet * 0.16;
-    // Slight stepped ledge crease mid-height for authentic Selkirk rock strata
-    const ledge = hNorm > 0.45 && hNorm < 0.72 ? 0.08 : 0.0;
-    y = (hNorm - 0.32) * 1.05 + ledge + Math.abs(facet) * 0.12 * hNorm;
+      const hNorm = clamp(y + 0.5, 0, 1);
 
-    pos.setXYZ(i, x, y, z);
+      // Asymmetric jagged knife-edge crest: razor-thin along Z at top, flared & buried at base
+      const topPinchZ = lerp(1.0, 0.28, Math.pow(hNorm, 1.2));
+      const topPinchX = lerp(1.0, 0.42, Math.pow(hNorm, 0.9));
+
+      // Sharp angular fracture cleavage offsets (deterministic per vertex!)
+      const ang = Math.atan2(z, x);
+      const cleave = Math.sin(ang * 3.0 + seed) * 0.22 + Math.cos(ang * 2.0 - seed * 1.7) * 0.16;
+
+      x = x * w * topPinchX * (1.0 + cleave) + hNorm * peakSkewX;
+      // Uphill side (-Z) elongates cleanly into snow ramp; downhill side (+Z) shears off sharply!
+      const zSignScale = z < 0 ? 1.38 : 0.62;
+      z = z * d * zSignScale * topPinchZ * (1.0 - cleave * 0.5) + hNorm * shearZ;
+
+      // Stepped tectonic fracture shelf mid-height + uneven jagged ridge height across X
+      const ridgeProfile = (Math.sin(x * 3.2 + seed) * 0.14 + (x > 0 ? 0.08 : -0.06)) * hNorm;
+      const stepLedge = hNorm > 0.44 && hNorm < 0.68 ? 0.06 : 0.0;
+      y = (hNorm - 0.36) * h + ridgeProfile + stepLedge;
+
+      pos.setXYZ(i, x, y, z);
+    }
+
+    geo.rotateX(rx);
+    geo.rotateY(ry);
+    geo.rotateZ(rz);
+    geo.translate(tx, ty, tz);
+    geo.computeVertexNormals();
+    parts.push(geo);
   }
 
-  geo.computeVertexNormals();
-  const norm = geo.attributes.normal;
-  const colors = new Float32Array(pos.count * 3);
+  // Primary low, broad stepped granite bedrock block leaning downhill (+Z) — NOT a tall black thorn!
+  makeGraniteSlab({
+    w: 1.05, h: 0.92, d: 0.95,
+    tx: 0.0, ty: 0.0, tz: 0.0,
+    rx: 0.14, ry: 0.12, rz: -0.08,
+    shearZ: 0.24, peakSkewX: 0.14, seed: 1.3,
+  });
 
-  const cRockDark = new THREE.Color(0x1f2630);
-  const cRockMid = new THREE.Color(0x36404e);
-  const cRockEdge = new THREE.Color(0x525e6e);
-  const cSnow = new THREE.Color(0xf3f7fc);
+  // Secondary lower jagged flanking granite ledge angled sharply to the left
+  makeGraniteSlab({
+    w: 0.84, h: 0.72, d: 0.82,
+    tx: -0.58, ty: -0.06, tz: 0.10,
+    rx: 0.18, ry: -0.52, rz: 0.12,
+    shearZ: 0.20, peakSkewX: -0.12, seed: 4.1,
+  });
+
+  // Tertiary fractured granite shoulder slab wedged uphill-right
+  makeGraniteSlab({
+    w: 0.78, h: 0.64, d: 0.76,
+    tx: 0.56, ty: -0.08, tz: -0.14,
+    rx: 0.10, ry: 0.64, rz: -0.12,
+    shearZ: 0.16, peakSkewX: 0.10, seed: 7.4,
+  });
+
+  // Merge slabs into a single crisp flat-shaded fractured crag BufferGeometry
+  let totalVerts = 0;
+  for (const p of parts) totalVerts += p.attributes.position.count;
+
+  const positions = new Float32Array(totalVerts * 3);
+  const normals = new Float32Array(totalVerts * 3);
+  const colors = new Float32Array(totalVerts * 3);
+
+  // Match exact weathered Selkirk granite palette of the monolithic mountain bedrock!
+  const cRockCrevice = new THREE.Color(0x28313d);
+  const cRockDark = new THREE.Color(0x3a4554);
+  const cRockMid = new THREE.Color(0x525f70);
+  const cRockEdge = new THREE.Color(0x707e90);
+  const cSnow = new THREE.Color(0xf4f7fc);
   const tmp = new THREE.Color();
 
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i);
-    const y = pos.getY(i);
-    const z = pos.getZ(i);
-    const ny = norm.getY(i);
-    const nz = norm.getZ(i);
+  let offset = 0;
+  for (let pi = 0; pi < parts.length; pi++) {
+    const p = parts[pi];
+    const pPos = p.attributes.position;
+    const pNorm = p.attributes.normal;
+    const count = pPos.count;
 
-    // Base sharp Selkirk granite color by face orientation & height
-    const lit = clamp((y + 0.35) * 0.85, 0, 1);
-    tmp.copy(cRockDark).lerp(cRockMid, lit);
-    if (ny > 0.25) tmp.lerp(cRockEdge, 0.38);
+    positions.set(pPos.array, offset * 3);
+    normals.set(pNorm.array, offset * 3);
 
-    // Thick white snow blankets the uphill tail (z < 0) and flatter upward-facing rock ledges (ny > 0.56),
-    // shearing cleanly off the steep sharp downhill cliff face (nz > 0.25)!
-    const snowLedge = smoothstep((ny - 0.52) / 0.24) * (1.0 - smoothstep((nz - 0.22) / 0.35));
-    const uphillDrift = smoothstep((-z - 0.12) / 0.65) * smoothstep((ny - 0.18) / 0.38);
-    const snowMask = clamp(Math.max(snowLedge, uphillDrift), 0, 1);
-    tmp.lerp(cSnow, snowMask * 0.96);
+    for (let i = 0; i < count; i++) {
+      const x = pPos.getX(i);
+      const y = pPos.getY(i);
+      const z = pPos.getZ(i);
+      const nx = pNorm.getX(i);
+      const ny = pNorm.getY(i);
+      const nz = pNorm.getZ(i);
 
-    colors[i * 3] = tmp.r;
-    colors[i * 3 + 1] = tmp.g;
-    colors[i * 3 + 2] = tmp.b;
+      // High-contrast Selkirk granite cleavage plane shading per face normal!
+      const lit = clamp((y + 0.42) * 0.78 + Math.abs(nx) * 0.22, 0, 1);
+      tmp.copy(cRockCrevice).lerp(cRockDark, smoothstep(lit * 1.1));
+      tmp.lerp(cRockMid, smoothstep((lit - 0.35) / 0.55));
+      if (ny > 0.22 && nz < 0.3) tmp.lerp(cRockEdge, 0.42);
+
+      // Thick white alpine snow covers flatter top ledges (ny > 0.58) and uphill snow-drift tails (-Z),
+      // shearing sharply off vertical dark downhill granite fracture faces (+Z)!
+      const snowLedge = smoothstep((ny - 0.54) / 0.16) * (1.0 - smoothstep((nz - 0.16) / 0.24));
+      const uphillDrift = smoothstep((-z - 0.18) / 0.58) * smoothstep((ny - 0.22) / 0.30);
+      const snowMask = clamp(Math.max(snowLedge, uphillDrift), 0, 1);
+      tmp.lerp(cSnow, snowMask * 0.96);
+
+      const ci = (offset + i) * 3;
+      colors[ci] = tmp.r;
+      colors[ci + 1] = tmp.g;
+      colors[ci + 2] = tmp.b;
+    }
+
+    offset += count;
+    p.dispose();
   }
 
-  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  return geo;
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  merged.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  merged.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  return merged;
 }
 
 function buildLiftLineAndOffPisteFeatures() {
@@ -683,6 +772,9 @@ function buildLiftLineAndOffPisteFeatures() {
       mogulTransforms.push({ x: mx, y: my, z: mz, nx: n.x, ny: n.y, nz: n.z, yaw, sr, sh });
     }
   }
+
+  // (High-alpine cliffs & chute buttresses remain 100% monolithic terrain bedrock sculpted via sharpNoise +
+  //  ridgedBedrock + planar granite cleavage shader — ZERO stuck-on alpine spike meshes!)
 
   // Instantiate 3D Snow Moguls (1 draw call!)
   if (mogulTransforms.length > 0) {
