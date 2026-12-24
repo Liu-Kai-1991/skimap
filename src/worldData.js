@@ -15,6 +15,9 @@ let _dem = null;
 let _osm = null;
 let _pisteSegments = [];
 let _chuteSegments = [];
+let _liftLineSegments = [];
+let _mogulSegments = [];
+let _groomedSegments = [];
 let _roadSegments = [];
 let _buildingFootprints = [];
 
@@ -48,19 +51,20 @@ function vNoise(x, z) {
   return (a + (b - a) * ux) * (1 - uz) + (c + (d - c) * ux) * uz;
 }
 
-// Sharp angular ridged bedrock relief (arêtes, stratified ribs, rocky crag spines!)
+// Sharp angular ridged bedrock relief (crisp chiseled arêtes, fracture ribs & crag spines!)
 function ridgedBedrock(x, z) {
   let sum = 0;
-  let amp = 0.58;
+  let amp = 0.60;
   let freq = 1.0;
   let weight = 1.0;
   for (let i = 0; i < 3; i++) {
     const n = 1.0 - Math.abs(vNoise(x * freq, z * freq) * 2.0 - 1.0);
-    const s = n * n * weight;
-    weight = clamp(s * 1.9, 0.2, 1.0);
+    // Higher exponent sharpens crests into crisp angular rock edges instead of soft rounded hills
+    const s = Math.pow(n, 2.45) * weight;
+    weight = clamp(s * 2.1, 0.18, 1.0);
     sum += s * amp;
-    freq *= 2.18;
-    amp *= 0.48;
+    freq *= 2.24;
+    amp *= 0.47;
   }
   return sum;
 }
@@ -145,49 +149,118 @@ export function getChuteInfo(wx, wz) {
   return { insideChute, nearWall, dist: d, chute: bestSeg.piste };
 }
 
+export function getLiftLineFactor(wx, wz) {
+  let best = 0;
+  for (let i = 0; i < _liftLineSegments.length; i++) {
+    const s = _liftLineSegments[i];
+    if (wx < s.minX || wx > s.maxX || wz < s.minZ || wz > s.maxZ) continue;
+    const d2 = distToSegmentSq(wx, wz, s.ax, s.az, s.bx, s.bz);
+    const outer = s.r + 1.5;
+    if (d2 < outer * outer) {
+      const d = Math.sqrt(d2);
+      const f = 1.0 - smoothstep((d - s.r * 0.55) / (outer - s.r * 0.55));
+      if (f > best) {
+        best = f;
+        if (best >= 0.99) return 1.0;
+      }
+    }
+  }
+  return best;
+}
+
+export function getMogulFactor(wx, wz) {
+  let best = 0;
+  for (let i = 0; i < _mogulSegments.length; i++) {
+    const s = _mogulSegments[i];
+    if (wx < s.minX || wx > s.maxX || wz < s.minZ || wz > s.maxZ) continue;
+    const d2 = distToSegmentSq(wx, wz, s.ax, s.az, s.bx, s.bz);
+    const outer = s.r + 1.4;
+    if (d2 < outer * outer) {
+      const d = Math.sqrt(d2);
+      const f = (1.0 - smoothstep((d - s.r * 0.6) / (outer - s.r * 0.6))) * s.intensity;
+      if (f > best) best = f;
+    }
+  }
+  return best;
+}
+
+export function getGroomedFactor(wx, wz) {
+  let best = 0;
+  for (let i = 0; i < _groomedSegments.length; i++) {
+    const s = _groomedSegments[i];
+    if (wx < s.minX || wx > s.maxX || wz < s.minZ || wz > s.maxZ) continue;
+    const d2 = distToSegmentSq(wx, wz, s.ax, s.az, s.bx, s.bz);
+    const outer = s.r + 1.2;
+    if (d2 < outer * outer) {
+      const d = Math.sqrt(d2);
+      const f = 1.0 - smoothstep((d - s.r * 0.62) / (outer - s.r * 0.62));
+      if (f > best) {
+        best = f;
+        if (best >= 0.99) return 1.0;
+      }
+    }
+  }
+  return best;
+}
+
 // Continuous Monolithic Mountain Elevation:
-// Real 1:1 NRCan CDEM + continuous sharp sculpted alpine bedrock ribs & carved skiable chutes!
-// Zero separate pasted stones — snow drapes continuously over sculpted bedrock!
+// Real 1:1 NRCan CDEM + sharp sculpted alpine bedrock ribs, carved skiable chutes,
+// and rugged lift-line rock outcrops (snow draping continuously over sharp mountain bedrock).
 export function getElevation(wx, wz) {
   const realM = getRealElevMeters(wx, wz);
   let y = elevMetersToY(realM);
 
-  // High-alpine geological bedrock sculpting above ~1,900 m (Mt. Mackenzie, Sub Peak, North/South/Montana Bowls)
-  if (realM > 1900) {
-    const alpineT = smoothstep((realM - 1900) / 280);
+  // 1. High-alpine sharp geological bedrock sculpting above ~1,860 m (Mt. Mackenzie, Sub Peak, Bowls)
+  if (realM > 1860) {
+    const alpineT = smoothstep((realM - 1860) / 260);
     const ci = _chuteSegments.length > 0 ? getChuteInfo(wx, wz) : { insideChute: 0, nearWall: 0 };
 
-    // 1. Sharp continuous rocky arêtes, stepped strata ribs & cirque crags carved into the mountain itself
-    //    Attenuated completely to 0 inside skiable chute floors so couloirs stay smooth & skiable!
+    // Sharp continuous rocky arêtes, jagged fracture ribs & angular cirque crags
+    // Attenuated completely to 0 inside skiable chute floors so couloirs stay smooth & skiable!
     const rockAllowance = (1.0 - ci.insideChute) * alpineT;
     if (rockAllowance > 0.01) {
-      // Check local DEM steepness so bedrock crags emerge organically on real steep ridges & headwalls
       const eR = getRealElevMeters(wx + 2.0, wz);
       const eL = getRealElevMeters(wx - 2.0, wz);
       const eU = getRealElevMeters(wx, wz + 2.0);
       const eD = getRealElevMeters(wx, wz - 2.0);
-      const rawGrad = Math.hypot(eR - eL, eU - eD) / 40.0; // real rise/run tangent
-      const steepnessMask = smoothstep((rawGrad - 0.34) / 0.38);
+      const rawGrad = Math.hypot(eR - eL, eU - eD) / 40.0;
+      const steepnessMask = smoothstep((rawGrad - 0.31) / 0.36);
 
-      // Organic domain-warped Selkirk metamorphic bedrock arêtes & crag ribs (ZERO periodic sin(y) stripes!)
-      const warpX = vNoise(wx * 0.032 + 5.1, wz * 0.032 - 2.4) * 1.4;
-      const warpZ = vNoise(wx * 0.032 - 3.7, wz * 0.032 + 6.2) * 1.4;
-      const u = wx * 0.052 + wz * 0.02 + warpX;
-      const v = wz * 0.052 - wx * 0.02 + warpZ;
+      const warpX = vNoise(wx * 0.036 + 5.1, wz * 0.036 - 2.4) * 1.5;
+      const warpZ = vNoise(wx * 0.036 - 3.7, wz * 0.036 + 6.2) * 1.5;
+      const u = wx * 0.058 + wz * 0.024 + warpX;
+      const v = wz * 0.058 - wx * 0.024 + warpZ;
       const ridge = ridgedBedrock(u + 3.7, v - 1.9);
-      const cragLift = (ridge - 0.34) * 3.6 * steepnessMask * rockAllowance;
+      const sharpCrest = Math.pow(clamp((ridge - 0.24) / 0.76, 0, 1), 1.35);
+      const cragLift = (sharpCrest * 4.5 - 0.55) * steepnessMask * rockAllowance;
 
       y += cragLift;
     }
 
-    // 2. Continuous carved skiable snow couloirs flanked by sharp monolithic bedrock chute walls!
+    // Continuous carved skiable snow couloirs flanked by sharper monolithic bedrock chute walls
     if (ci.insideChute > 0.01) {
-      // Smooth concave snow-packed chute trough (~7.5 m real natural couloir depth)
-      y -= 0.72 * ci.insideChute * smoothstep((realM - 1900) / 140);
+      y -= 0.72 * ci.insideChute * smoothstep((realM - 1880) / 140);
     } else if (ci.nearWall > 0.02) {
-      // Raised continuous fractured bedrock ribs directly framing each skiable chute!
-      const wallCrag = 0.65 + ridgedBedrock(wx * 0.09, wz * 0.09) * 1.35;
-      y += ci.nearWall * wallCrag * 1.65 * smoothstep((realM - 1960) / 180);
+      const wallCrag = 0.75 + Math.pow(ridgedBedrock(wx * 0.11, wz * 0.11), 1.2) * 1.65;
+      y += ci.nearWall * wallCrag * 1.95 * smoothstep((realM - 1930) / 170);
+    }
+  }
+
+  // 2. Rugged sharp bedrock ribs poking up along steep aerial lift-line corridors (Stoke, Ripper, Stellar, Gondola)
+  if (realM > 680 && _liftLineSegments.length > 0) {
+    const liftF = getLiftLineFactor(wx, wz);
+    if (liftF > 0.12) {
+      const eR = getRealElevMeters(wx + 1.8, wz);
+      const eL = getRealElevMeters(wx - 1.8, wz);
+      const eU = getRealElevMeters(wx, wz + 1.8);
+      const eD = getRealElevMeters(wx, wz - 1.8);
+      const rawGrad = Math.hypot(eR - eL, eU - eD) / 36.0;
+      const steepLift = smoothstep((rawGrad - 0.16) / 0.20);
+      if (steepLift > 0.04) {
+        const rib = ridgedBedrock(wx * 0.22 + 4.3, wz * 0.22 - 2.7);
+        const outcrop = Math.pow(clamp((rib - 0.30) / 0.70, 0, 1), 1.45);
+        y += outcrop * 1.35 * liftF * steepLift;
+      }
     }
   }
 
@@ -289,10 +362,21 @@ export async function loadRevelstokeWorldData() {
 
   _pisteSegments = [];
   _chuteSegments = [];
+  _liftLineSegments = [];
+  _mogulSegments = [];
+  _groomedSegments = [];
   const chutePistes = [];
 
   const chuteNamePattern =
     /Powder Assault|Discipline|Mania|Drop In|Sweet Spot|Meet the Neighbours|Unlimited Assets|Separate Reality|Brake Check|Parachute|Metal Health|Hot Sauce|Jalapeno|Gracias Ridge|Greely Bowl|Upper South Side|Vertigo Ridge/i;
+
+  // Popular groomed Revelstoke highways (kept silky smooth corduroy without moguls)
+  const popularGroomedPattern =
+    /The Last Spike|Big Bend|Snow Rodeo|Critical Path|Pitch Black|Denver Dollars|Feller Buncher|Devil's Club|Hollywood|Wooley Bully|Sunshine|Greenhorn|Over Easy|Bacon & Eggs|Sally Alley|Ripper Connector|Follow Me|Home Run|Downtowner|Fast Fred/i;
+
+  // Famous mogul lift-line & less-popular ungroomed secondary bump routes
+  const heavyMogulPattern =
+    /Kill The Banker|Cannonball|Short Shot|SWF|Big Woody|Monkey Bars|Greely Trail|Lightning Rod|Chopper|Tickle Trunk|Burn Down|Hickory Run|Short Final|007|Tumbelina|Locomotion|Ninja/i;
 
   for (const piste of _osm.pistes) {
     const wCoords = piste.coords.map(([mx, mz]) => metersToWorldXZ(mx, mz));
@@ -313,6 +397,30 @@ export async function loadRevelstokeWorldData() {
       !isGlade;
     piste.isChute = isChute;
     if (isChute) chutePistes.push(piste);
+
+    const isPopularGroomer =
+      !isGlade &&
+      !isChute &&
+      (piste.difficulty === 'easy' || popularGroomedPattern.test(piste.name)) &&
+      !heavyMogulPattern.test(piste.name);
+
+    const isLessPopularMogul =
+      !isPopularGroomer &&
+      (heavyMogulPattern.test(piste.name) ||
+        piste.difficulty === 'advanced' ||
+        piste.difficulty === 'expert' ||
+        piste.type === 'freeride' ||
+        isGlade);
+
+    const mogulIntensity = heavyMogulPattern.test(piste.name)
+      ? 0.92
+      : isChute
+      ? 0.45
+      : isGlade
+      ? 0.65
+      : isLessPopularMogul
+      ? 0.8
+      : 0.0;
 
     const halfW = isChute
       ? 2.25
@@ -344,6 +452,12 @@ export async function loadRevelstokeWorldData() {
           maxZ: Math.max(az, bz) + halfW + 6.0,
         });
       }
+      if (mogulIntensity > 0.05) {
+        _mogulSegments.push({ ...seg, intensity: mogulIntensity });
+      }
+      if (isPopularGroomer) {
+        _groomedSegments.push(seg);
+      }
     }
   }
   _osm.chutePistes = chutePistes;
@@ -351,17 +465,24 @@ export async function loadRevelstokeWorldData() {
   for (const lift of _osm.lifts) {
     const wCoords = lift.coords.map(([mx, mz]) => metersToWorldXZ(mx, mz));
     lift.worldCoords = wCoords;
-    const halfW = lift.kind === 'gondola' ? 2.5 : 2.0;
+    const isAerial = lift.kind === 'gondola' || lift.kind === 'chair_lift';
+    const halfW = lift.kind === 'gondola' ? 2.8 : 2.3;
     for (let i = 0; i < wCoords.length - 1; i++) {
       const [ax, az] = wCoords[i];
       const [bx, bz] = wCoords[i + 1];
-      _pisteSegments.push({
+      const seg = {
         ax, az, bx, bz, r: halfW, piste: null,
-        minX: Math.min(ax, bx) - halfW - 2.5,
-        maxX: Math.max(ax, bx) + halfW + 2.5,
-        minZ: Math.min(az, bz) - halfW - 2.5,
-        maxZ: Math.max(az, bz) + halfW + 2.5,
-      });
+        minX: Math.min(ax, bx) - halfW - 2.8,
+        maxX: Math.max(ax, bx) + halfW + 2.8,
+        minZ: Math.min(az, bz) - halfW - 2.8,
+        maxZ: Math.max(az, bz) + halfW + 2.8,
+      };
+      _pisteSegments.push(seg);
+      if (isAerial) {
+        // Aerial lift lines accumulate dense chewed-up moguls & sharp wind-scoured rocks!
+        _liftLineSegments.push({ ...seg, r: halfW + 0.55 });
+        _mogulSegments.push({ ...seg, r: halfW + 0.4, intensity: 1.0 });
+      }
     }
   }
 
