@@ -73,8 +73,8 @@ kbd {
   left: 18px;
   z-index: 20;
   pointer-events: none;
-  max-width: 410px;
-  padding: 12px 16px;
+  max-width: 348px;
+  padding: 11px 15px;
   border-radius: 14px;
   background: var(--surface);
   backdrop-filter: blur(12px);
@@ -222,6 +222,81 @@ kbd {
   display: none;
 }
 
+/* Skier / Snowboarder Segmented Switcher (visible in 07 / Ski Explore) */
+.ride-switch {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--surface);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--border);
+  box-shadow: 0 2px 10px rgba(20, 27, 36, 0.05);
+}
+
+.ride-switch.hidden {
+  display: none;
+}
+
+.ride-opt {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  padding: 5px 11px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.ride-opt:hover {
+  color: var(--ink);
+}
+
+.ride-opt.active {
+  background: var(--accent);
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(201, 63, 59, 0.26);
+}
+
+@media (max-width: 1180px) {
+  .masthead {
+    max-width: 270px;
+    padding: 9px 12px;
+  }
+  .chapter-headline {
+    font-size: 18px;
+  }
+  .chapter-meta {
+    display: none;
+  }
+  .top-actions {
+    top: 16px;
+    right: 16px;
+    gap: 5px;
+  }
+  .ed-btn {
+    padding: 5px 9px;
+    font-size: 10.5px;
+  }
+  .ride-opt {
+    padding: 4px 8px;
+    font-size: 10.5px;
+  }
+  .ski-telemetry {
+    bottom: 120px;
+    padding: 6px 14px;
+    gap: 9px;
+  }
+  .tel-keys {
+    display: none;
+  }
+}
+
 .drop-menu {
   position: absolute;
   top: calc(100% + 8px);
@@ -329,6 +404,11 @@ kbd {
   border-radius: 999px;
   background: rgba(45, 104, 184, 0.11);
   color: var(--ink);
+}
+
+.tel-surface.climbing {
+  background: rgba(201, 63, 59, 0.16);
+  color: var(--accent);
 }
 
 .jump-charge-bar {

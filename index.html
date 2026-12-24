@@ -86,6 +86,11 @@
         <span id="light-label">Daylight</span>
       </button>
 
+      <div class="ride-switch hidden" id="ride-switch" role="group" aria-label="Choose Skier or Snowboarder">
+        <button type="button" class="ride-opt active" data-ride="skier" title="Ski with twin curved skis &amp; poles (B)">Skier</button>
+        <button type="button" class="ride-opt" data-ride="snowboarder" title="Ride twin-tip snowboard (B)">Snowboarder</button>
+      </div>
+
       <div class="drop-wrap hidden" id="drop-wrap">
         <button id="btn-drop" class="ed-btn">Drop In <kbd>R</kbd></button>
         <div id="drop-menu" class="drop-menu hidden"></div>
@@ -123,8 +128,8 @@
       <div class="tel-run" id="ski-run">Powder Assault</div>
       <span class="tel-surface" id="ski-surface">Chute Powder</span>
       <div class="tel-sep"></div>
-      <div class="tel-keys">
-        <kbd>A</kbd><kbd>D</kbd> Carve &bull; <kbd>W</kbd> Tuck &bull; <kbd>S</kbd> Skid &bull; <kbd>Space</kbd> Hold Jump
+      <div class="tel-keys" id="tel-keys">
+        <kbd>A</kbd><kbd>D</kbd> Carve &bull; <kbd>W</kbd> Tuck / Walk Up &bull; <kbd>S</kbd> Skid &bull; <kbd>Space</kbd> Jump &bull; <kbd>B</kbd> Board
       </div>
     </div>
 

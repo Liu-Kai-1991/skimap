@@ -36,6 +36,8 @@ const skiSpeedEl = document.getElementById('ski-speed');
 const skiElevEl = document.getElementById('ski-elev');
 const skiRunEl = document.getElementById('ski-run');
 const skiSurfaceEl = document.getElementById('ski-surface');
+const telKeysEl = document.getElementById('tel-keys');
+const rideSwitchEl = document.getElementById('ride-switch');
 const jumpChargeBarEl = document.getElementById('jump-charge-bar');
 const jumpChargeFillEl = document.getElementById('jump-charge-fill');
 const liftPromptEl = document.getElementById('lift-prompt');
@@ -204,9 +206,9 @@ function buildEditorialChapters(keyCoords) {
     },
     {
       kicker: '07  /  SKI EXPLORE',
-      headline: 'Ski the Real Chutes & Bowls',
-      meta: 'Carve & Skid Physics  •  Carved Snow Tracks  •  Cold-Smoke Powder Spray',
-      caption: 'A/D CARVE  •  W/SHIFT TUCK  •  S SKID/BRAKE  •  HOLD SPACE JUMP  •  C CAM  •  R DROP-IN',
+      headline: 'Ski & Ride the Real Chutes',
+      meta: 'Skier or Snowboarder  •  Slope-Grade Physics  •  Uphill Herringbone & Hop Climb',
+      caption: 'A/D CARVE  •  W TUCK / WALK UP  •  S SKID  •  SPACE JUMP  •  B SKI/BOARD  •  C CAM',
       skiMode: true,
       fov: 45,
       overview: false,
@@ -230,6 +232,7 @@ function selectChapter(idx, instant = false) {
   const isSki = Boolean(ch.skiMode);
   skiTelemetryEl.classList.toggle('hidden', !isSki);
   dropWrapEl.classList.toggle('hidden', !isSki);
+  if (rideSwitchEl) rideSwitchEl.classList.toggle('hidden', !isSki);
   if (!isSki) {
     liftPromptEl.classList.add('hidden');
     dropMenuEl.classList.add('hidden');
@@ -280,10 +283,38 @@ function selectChapter(idx, instant = false) {
   }
 }
 
+function syncRideSwitchUI(mode) {
+  if (rideSwitchEl) {
+    rideSwitchEl.querySelectorAll('.ride-opt').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.ride === mode);
+    });
+  }
+  if (telKeysEl) {
+    telKeysEl.innerHTML =
+      mode === 'snowboarder'
+        ? '<kbd>A</kbd><kbd>D</kbd> Carve &bull; <kbd>W</kbd> Ride / Hop Up &bull; <kbd>S</kbd> Brake &bull; <kbd>Space</kbd> Ollie &bull; <kbd>B</kbd> Skis'
+        : '<kbd>A</kbd><kbd>D</kbd> Carve &bull; <kbd>W</kbd> Tuck / Walk Up &bull; <kbd>S</kbd> Skid &bull; <kbd>Space</kbd> Jump &bull; <kbd>B</kbd> Board';
+  }
+}
+
 function bindResortUI() {
   document.querySelectorAll('.chap-btn').forEach((btn) => {
     btn.addEventListener('click', () => selectChapter(parseInt(btn.dataset.chap, 10)));
   });
+
+  if (rideSwitchEl) {
+    rideSwitchEl.querySelectorAll('.ride-opt').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mode = explorer.setRideMode(btn.dataset.ride);
+        syncRideSwitchUI(mode);
+        showToast(
+          mode === 'snowboarder'
+            ? 'Switched to Snowboarder — Hold W on uphills to hop up!'
+            : 'Switched to Skier — Hold W on uphills for reverse-pizza herringbone walk!'
+        );
+      });
+    });
+  }
 
   renderer.domElement.addEventListener('pointerdown', () => {
     camTween = null;
@@ -341,6 +372,15 @@ function bindResortUI() {
     } else if (e.code === 'KeyC' && !e.repeat && activeChapter === 6) {
       skiCamMode = skiCamMode === 'chase' ? 'hero' : 'chase';
       showToast(skiCamMode === 'hero' ? 'Hero 3/4 Carving Camera' : 'Dynamic Chase Camera');
+    } else if (e.code === 'KeyB' && !e.repeat && activeChapter === 6) {
+      const next = explorer.getRideMode() === 'skier' ? 'snowboarder' : 'skier';
+      explorer.setRideMode(next);
+      syncRideSwitchUI(next);
+      showToast(
+        next === 'snowboarder'
+          ? 'Switched to Snowboarder — Hold W on uphills to hop up!'
+          : 'Switched to Skier — Hold W on uphills for reverse-pizza herringbone walk!'
+      );
     } else if (e.key >= '1' && e.key <= '7' && !e.repeat) {
       selectChapter(parseInt(e.key, 10) - 1);
     }
@@ -455,7 +495,10 @@ function animateResort(now) {
         : nearest
         ? nearest.name
         : 'Alpine Powder';
-      if (skiSurfaceEl) skiSurfaceEl.textContent = s.surface || 'Alpine Powder';
+      if (skiSurfaceEl) {
+        skiSurfaceEl.textContent = s.surface || 'Alpine Powder';
+        skiSurfaceEl.classList.toggle('climbing', Boolean(s.climbing));
+      }
 
       nearbyLift = !s.ridingLift ? infra.findNearbyLift(s.x, s.z, 10) : null;
       if (nearbyLift) {
@@ -586,11 +629,17 @@ async function ensureRevelstokeInitialized() {
       scene,
       camera,
       controls,
+      explorer,
       selectChapter,
       treeCount: forest.count,
       riderCount: autonomousRiders.riders.length,
       applyLight: (m) => atmosphere.applyMode(m),
       setSkiCamMode: (mode) => { skiCamMode = mode === 'hero' ? 'hero' : 'chase'; },
+      setRideMode: (mode) => {
+        const m = explorer.setRideMode(mode);
+        syncRideSwitchUI(m);
+        return m;
+      },
     });
 
     loadingFill.style.width = '100%';
