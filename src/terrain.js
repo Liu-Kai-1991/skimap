@@ -154,13 +154,16 @@ function buildFeatureAndFallbackTextures() {
 function createSnowOverRockMaterial(maskTex, detailTex, fallbackTex) {
   const mat = new THREE.MeshStandardMaterial({
     map: fallbackTex,
-    roughness: 0.84,
+    roughness: 0.82,
     metalness: 0.02,
   });
+
+  const sunDirUniform = { value: new THREE.Vector3(-360, 158, 225).normalize() };
 
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uMaskTex = { value: maskTex };
     shader.uniforms.uDetailTex = { value: detailTex };
+    shader.uniforms.uSunDir = sunDirUniform;
 
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -184,6 +187,7 @@ function createSnowOverRockMaterial(maskTex, detailTex, fallbackTex) {
         `#include <common>
         uniform sampler2D uMaskTex;
         uniform sampler2D uDetailTex;
+        uniform vec3 uSunDir;
         varying vec3 vWorldPos;
         varying vec3 vWorldNorm;
         varying vec2 vMaskUv;
@@ -266,22 +270,38 @@ function createSnowOverRockMaterial(maskTex, detailTex, fallbackTex) {
           return vec2(dome, trough);
         }
 
+        // Cold Smoke inspired multi-scale wind-sculpted snow drifts & sastrugi micro-ripples!
+        // Evaluated in constant world XZ axes (ZERO striation bugs) and planed off on groomed corduroy runs.
+        float snowWindRelief(vec2 xz) {
+          // Broad wind-worked snow pillows (~14 u scale)
+          vec2 driftP = vec2(xz.x * 0.14 + xz.y * 0.06, xz.y * 0.22 - xz.x * 0.09);
+          float drift = vnoise3(vec3(driftP, 4.1)) * 0.65 + vnoise3(vec3(driftP * 2.1 + vec2(3.7, -2.1), 9.4)) * 0.35;
+          // Finer wandering wind ripples (~1.8 u scale, softly masked in natural patches)
+          vec2 ripWarp = vec2(
+            vnoise3(vec3(xz * 0.22, 1.9)) - 0.5,
+            vnoise3(vec3(xz * 0.22, 7.5)) - 0.5
+          ) * 1.4;
+          float ph = (xz.x * 0.42 + xz.y * 0.78) + ripWarp.x * 1.8;
+          float rip = sin(ph * 2.6) * 0.5 + 0.5;
+          float ripPatch = smoothstep(0.32, 0.72, vnoise3(vec3(xz * 0.11 + ripWarp * 0.3, 12.3)));
+          return drift * 0.68 + rip * ripPatch * 0.32;
+        }
+
         // Cold Smoke inspired soft pinpoint ice-crystal snow sparkle (Wang & Bowles 2016)
         // Gives sunlit winter snow crisp micro-glints up close without flickering or harsh pixel flashes!
-        float snowSparkle(vec3 wp, vec3 N, vec3 V, float dist) {
-          float nearFade = 1.0 - smoothstep(18.0, 92.0, dist);
+        float snowSparkle(vec3 wp, vec3 N, vec3 V, vec3 sunL, float dist) {
+          float nearFade = 1.0 - smoothstep(16.0, 96.0, dist);
           if (nearFade <= 0.001) return 0.0;
-          vec3 cell = floor(wp * 4.5);
+          vec3 cell = floor(wp * 4.8);
           vec3 rnd = vec3(
             hash31(cell + vec3(1.7, 3.1, 7.3)),
             hash31(cell + vec3(9.2, 5.4, 2.1)),
             hash31(cell + vec3(4.8, 11.3, 6.7))
           );
           vec3 flakeN = normalize(N + (rnd - 0.5) * 1.35);
-          vec3 sunL = normalize(vec3(-0.74, 0.42, 0.52));
           vec3 H = normalize(V + sunL);
-          float flash = pow(max(dot(flakeN, H), 0.0), 96.0);
-          return flash * nearFade * smoothstep(0.58, 0.96, rnd.x);
+          float flash = pow(max(dot(flakeN, H), 0.0), 88.0);
+          return flash * nearFade * smoothstep(0.56, 0.96, rnd.x);
         }`
       )
       .replace(
@@ -378,41 +398,34 @@ function createSnowOverRockMaterial(maskTex, detailTex, fallbackTex) {
         float mogulDome = mf.x * activeMogul;
         float mogulTrough = mf.y * activeMogul;
 
-        // 4. ALABASTER SNOW + COLD-SMOKE GROOMED CORDUROY LANES + SOFT MOGUL TROUGH SHADING
+        // 4. ALABASTER SNOW + COLD-SMOKE GROOMED CORDUROY LANES + WIND DRIFT RELIEF + SOFT MOGUL TROUGH SHADING
+        vec3 sunDirW = normalize(uSunDir);
         float snowMicro = fbm3(vWorldPos * 0.26) - 0.5;
-        vec3 snowCol = vec3(0.945, 0.962, 0.985) + vec3(snowMicro * 0.02);
+        float windH = snowWindRelief(vWorldPos.xz);
+        // Subtle sunlit snow crest warmth vs cool glacial shadow hollows
+        vec3 snowCol = vec3(0.942, 0.962, 0.988) + vec3(snowMicro * 0.022) + vec3((windH - 0.5) * 0.028);
 
-        // Cold Smoke (snr6) Groomed Trail Realism:
-        // - 4.2 m snowcat grooming passes running perfectly parallel along every real OSM ski run
-        // - Subtle low seam ridges between snowcat passes + fine close-up corduroy ribs
-        // - Defined pushed-snow trail edges separating crisp packed runs from deeper off-piste powder!
+        // Cold Smoke Groomed Trail Realism:
+        // - Smooth 4.2 m snowcat grooming pass sheen running cleanly along every real OSM ski run
+        //   (ZERO 8-bit quantization contour stepping!)
+        // - Soft world-space micro-corduroy luster & defined pushed-snow trail edges!
         float crossFootprint = fwidth(crossMeters);
         float jumpGuard = 1.0 - smoothstep(1.2, 3.2, crossFootprint);
         float groomWeight = smoothstep(0.18, 0.72, groomedMask) * snowCover * (1.0 - roadMask) * jumpGuard;
         float groomHeight = 0.0;
         if (groomWeight > 0.01) {
-          float lanePos = crossMeters / 4.2;
-          float laneIdx = floor(lanePos);
-          float laneFrac = fract(lanePos);
-          float laneHash = fract(sin(laneIdx * 12.9898 + 4.1) * 43758.547);
-          // Subtle alternating snowcat pass sheen (±2.6% brightness) readable from mid-range & up close!
+          // Smooth periodic snowcat grooming pass variation (zero discontinuous floor/fract stairsteps!)
+          float laneWave = sin(crossMeters * (6.283185 / 8.4));
           float laneFade = 1.0 - smoothstep(95.0, 260.0, camDist);
-          snowCol *= 1.0 + (laneHash - 0.5) * 0.052 * groomWeight * laneFade;
+          snowCol *= 1.0 + laneWave * 0.022 * groomWeight * laneFade;
 
-          // Subtle snowcat pass seam ridge where two groomer passes meet
-          float seamRidge = (smoothstep(0.0, 0.04, laneFrac) - smoothstep(0.04, 0.10, laneFrac)
-            - smoothstep(0.90, 0.96, laneFrac) + smoothstep(0.96, 1.0, laneFrac));
-          float seamAA = 1.0 - smoothstep(0.35, 1.15, crossFootprint);
-
-          // Crisp close-up corduroy micro-ribs (0.24 m spacing, smoothly AA-faded by pixel footprint!)
-          float ribPeriod = 0.24;
-          float ribAA = 1.0 - smoothstep(0.08, 0.22, crossFootprint);
-          float ribWave = sin(crossMeters * (6.283185 / ribPeriod)) * 0.5 + 0.5;
-          groomHeight = (seamRidge * 0.045 * seamAA + ribWave * 0.018 * ribAA) * groomWeight;
+          // Gentle subtle groomer pass seam wave (wide & smooth so dFdx never draws harsh dark contour lines!)
+          float seamAA = 1.0 - smoothstep(0.35, 1.25, crossFootprint);
+          groomHeight = sin(crossMeters * (6.283185 / 4.2)) * 0.018 * seamAA * groomWeight;
 
           // Crisp cool-white packed corduroy tint along groomed highways + subtle pushed-snow shoulder rim
           float edgeBerm = smoothstep(0.12, 0.42, groomedMask) * (1.0 - smoothstep(0.55, 0.85, groomedMask));
-          snowCol = mix(snowCol, vec3(0.895, 0.93, 0.975), edgeBerm * 0.26);
+          snowCol = mix(snowCol, vec3(0.895, 0.93, 0.975), edgeBerm * 0.22);
         }
 
         // Subtle pre-skied powder S-turn track hints inside high-alpine skiable chutes!
@@ -438,10 +451,17 @@ function createSnowOverRockMaterial(maskTex, detailTex, fallbackTex) {
         float skiClean = clamp(max(groomedMask, chuteMask), 0.0, 1.0);
         snowCol = mix(snowCol, vec3(0.978, 0.988, 1.0), skiClean * 0.58);
 
-        // Cold Smoke subtle snow-crystal pinpoint sparkle & sunlit grazing winter sheen!
-        float sparkle = snowSparkle(vWorldPos, smoothNorm, viewDirW, camDist) * snowCover * (1.0 - roadMask);
-        float grazSheen = pow(1.0 - max(dot(smoothNorm, viewDirW), 0.0), 4.0) * 0.055 * snowCover * (1.0 + groomWeight * 0.5);
-        snowCol += vec3(sparkle * 0.38 + grazSheen);
+        // Cold Smoke snow-crystal pinpoint sparkle, forward-scattered crust sheen & warm terminator rim!
+        float sparkle = snowSparkle(vWorldPos, smoothNorm, viewDirW, sunDirW, camDist) * snowCover * (1.0 - roadMask);
+        float nvSnow = max(dot(smoothNorm, viewDirW), 0.0);
+        float ndlSnow = dot(smoothNorm, sunDirW);
+        float fresSnow = pow(1.0 - nvSnow, 4.0);
+        // Subtle forward-scattered golden-white grazing sheen along the sun path across winter crust!
+        float sunForward = pow(clamp(dot(-viewDirW, sunDirW) * 0.5 + 0.5, 0.0, 1.0), 5.0);
+        float crustSheen = fresSnow * (0.045 + 0.11 * sunForward) * snowCover * (1.0 + groomWeight * 0.45);
+        // Subtle warm subsurface bleed right along snow shadow terminators (Cold Smoke optical touch!)
+        float termBand = clamp(1.0 - abs(ndlSnow - 0.08) * 5.2, 0.0, 1.0) * snowCover * (1.0 - roadMask);
+        snowCol += vec3(sparkle * 0.44 + crustSheen) + vec3(0.042, 0.024, 0.012) * termBand;
 
         vec3 finalCol = mix(bedrockCol, snowCol, snowCover);
 
@@ -477,22 +497,27 @@ function createSnowOverRockMaterial(maskTex, detailTex, fallbackTex) {
         vec3 sharpRockBase = normalize(mix(smoothNorm, geoNorm, 0.62));
         vec3 rockDetailN = normalize(sharpRockBase - rockSurfGrad * 1.25);
 
-        // 2. Crisp mogul underlay + Cold-Smoke snowcat pass seams & corduroy micro-ribs on groomed trails!
+        // 2. Crisp mogul underlay + Cold-Smoke wind-worked snow drifts + snowcat pass seams & corduroy micro-ribs!
         float dMdx = dFdx(mogulDome);
         float dMdy = dFdy(mogulDome);
         vec3 mogulSurfGrad = (dMdx * r1 + dMdy * r2) * invDet;
         float dGdx = dFdx(groomHeight);
         float dGdy = dFdy(groomHeight);
         vec3 groomSurfGrad = (dGdx * r1 + dGdy * r2) * invDet;
+        float dWdx = dFdx(windH);
+        float dWdy = dFdy(windH);
+        vec3 windSurfGrad = (dWdx * r1 + dWdy * r2) * invDet;
 
         float pxWorld = length(dPosX);
         float mogulAA = 1.0 - smoothstep(0.32, 0.95, pxWorld);
+        float windAA = (1.0 - smoothstep(0.28, 1.15, pxWorld)) * (1.0 - groomWeight * 0.88) * (1.0 - roadMask);
         float mogulBumpWeight = smoothstep(0.02, 0.16, activeMogul) * mogulAA * 0.075;
         vec3 snowDetailN = normalize(
           smoothNorm
-          + vec3(snowMicro * 0.04, 0.0, snowMicro * 0.04) * (1.0 - groomWeight * 0.75)
+          + vec3(snowMicro * 0.032, 0.0, snowMicro * 0.032) * (1.0 - groomWeight * 0.72)
+          - windSurfGrad * (0.085 * windAA)
           - mogulSurfGrad * mogulBumpWeight
-          - groomSurfGrad * 0.55
+          - groomSurfGrad * 0.16
         );
 
         vec3 worldShadedN = normalize(mix(rockDetailN, snowDetailN, snowCover));
@@ -500,8 +525,8 @@ function createSnowOverRockMaterial(maskTex, detailTex, fallbackTex) {
       );
   };
 
-  mat.customProgramCacheKey = () => 'revelstoke-coldsmoke-trails-granite-v7';
-  return mat;
+  mat.customProgramCacheKey = () => 'revelstoke-coldsmoke-trails-granite-v9';
+  return { mat, sunDirUniform };
 }
 
 function mulberry32(seed) {
@@ -992,7 +1017,7 @@ export function createTerrain() {
   geo.computeVertexNormals();
 
   const { maskTex, detailTex, fallbackTex } = buildFeatureAndFallbackTextures();
-  const terrainMat = createSnowOverRockMaterial(maskTex, detailTex, fallbackTex);
+  const { mat: terrainMat, sunDirUniform } = createSnowOverRockMaterial(maskTex, detailTex, fallbackTex);
 
   const terrainMesh = new THREE.Mesh(geo, terrainMat);
   terrainMesh.name = 'MountMackenzieRealDEM';
@@ -1049,5 +1074,9 @@ export function createTerrain() {
     }
   }
 
-  return { group, terrainMesh, shadowFloor };
+  function setSunDirection(dir) {
+    if (dir && sunDirUniform) sunDirUniform.value.copy(dir).normalize();
+  }
+
+  return { group, terrainMesh, shadowFloor, setSunDirection };
 }

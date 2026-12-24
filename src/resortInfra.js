@@ -469,6 +469,12 @@ export function createResortInfrastructure(keyCoords, buildingFootprints) {
         const f = s / subSegs;
         const p = new THREE.Vector3().lerpVectors(a, b, f);
         p.y -= Math.sin(f * Math.PI) * sag;
+        // Guarantee cabins & chairs always clear convex snow knolls between towers & terminals!
+        const isTerminalEnd = (i === 0 && s === 0) || (i === nodePoints.length - 2 && s === subSegs);
+        if (!isTerminalEnd) {
+          const minClear = getElevation(p.x, p.z) + (isGondola ? 2.15 : 1.75);
+          if (p.y < minClear) p.y = minClear;
+        }
         upPts.push(p.clone().addScaledVector(perp, halfGauge));
         downPts.push(p.clone().addScaledVector(perp, -halfGauge));
       }

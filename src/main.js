@@ -69,6 +69,9 @@ let lightIdx = 0;
 let trailsOverlayOn = false;
 let camTween = null;
 let nearbyLift = null;
+let skiCamMode = 'chase'; // 'chase' (dynamic rear-3/4) | 'hero' (Cold Smoke front-3/4 carving angle)
+
+const _shadowCenter = new THREE.Vector3(0, 25, 0);
 
 let isResortActive = false;
 let resortInitPromise = null;
@@ -114,11 +117,11 @@ function buildEditorialChapters(keyCoords) {
   const [hsX, hsZ] = metersToWorldXZ(2418, 550);
 
   dropPoints = [
+    { name: 'Top of Stoke (Snow Rodeo)', elevM: 2225, x: stokeTop.x - 16, z: stokeTop.z - 8, heading: -1.25 },
     { name: 'Powder Assault Chute', elevM: 2326, x: paX, z: paZ, heading: 3.02 },
     { name: 'Drop In Chute (North Bowl)', elevM: 2231, x: diX, z: diZ, heading: 2.35 },
     { name: 'Hot Sauce Chute (South Bowl)', elevM: 2205, x: hsX, z: hsZ, heading: -0.21 },
     { name: 'Separate Reality Bowl', elevM: 2167, x: sepReal.x, z: sepReal.z, heading: -2.04 },
-    { name: 'Top of Stoke', elevM: 2225, x: stokeTop.x - 16, z: stokeTop.z - 8, heading: -1.25 },
     { name: 'Montana Bowl Chutes', elevM: 2240, x: montana.x, z: montana.z, heading: -0.28 },
     { name: 'Mackenzie Outpost', elevM: 1690, x: outpost.x - 6, z: outpost.z + 4, heading: -1.35 },
     { name: 'Revelation Lodge', elevM: 790, x: midStn.x - 6, z: midStn.z + 3, heading: -1.45 },
@@ -203,7 +206,7 @@ function buildEditorialChapters(keyCoords) {
       kicker: '07  /  SKI EXPLORE',
       headline: 'Ski the Real Chutes & Bowls',
       meta: 'Carve & Skid Physics  •  Carved Snow Tracks  •  Cold-Smoke Powder Spray',
-      caption: 'A/D CARVE  •  W/SHIFT TUCK  •  S SKID/BRAKE  •  HOLD SPACE JUMP  •  R DROP-IN',
+      caption: 'A/D CARVE  •  W/SHIFT TUCK  •  S SKID/BRAKE  •  HOLD SPACE JUMP  •  C CAM  •  R DROP-IN',
       skiMode: true,
       fov: 45,
       overview: false,
@@ -242,7 +245,9 @@ function selectChapter(idx, instant = false) {
     camera.updateProjectionMatrix();
     const dp = dropPoints[0];
     explorer.spawnAt(dp.x, dp.z, dp.heading);
-    showToast(`Dropped in: ${dp.name} (${dp.elevM.toLocaleString()} m) — Press R for more chutes!`);
+    _shadowCenter.set(dp.x, getElevation(dp.x, dp.z), dp.z);
+    atmosphere.focusShadowOn(_shadowCenter, 58);
+    showToast(`Dropped in: ${dp.name} (${dp.elevM.toLocaleString()} m) — Press C for Hero Cam, R for chutes!`);
   } else if (ch.trackRiderIndex !== undefined) {
     camTween = null;
     camera.fov = ch.fov;
@@ -250,7 +255,8 @@ function selectChapter(idx, instant = false) {
     const r = autonomousRiders.riders[ch.trackRiderIndex];
     if (r) {
       const target = r.pos.clone();
-      const pos = new THREE.Vector3(target.x - 13, target.y + 9.5, target.z + 13);
+      const pos = new THREE.Vector3(target.x - 11.5, target.y + 7.5, target.z + 11.5);
+      atmosphere.focusShadowOn(target, 72);
       if (instant) {
         camera.position.copy(pos);
         controls.target.copy(target);
@@ -259,6 +265,9 @@ function selectChapter(idx, instant = false) {
       }
     }
   } else if (ch.pos && ch.target) {
+    // Tighten 4096×4096 shadow map cleanly on close-up architectural chapters (04 Lodge / 05 Loop)!
+    const closeHalfSize = idx === 3 || idx === 4 ? 95 : 410;
+    atmosphere.focusShadowOn(closeHalfSize < 120 ? ch.target : _shadowCenter.set(0, 25, 0), closeHalfSize);
     if (instant) {
       camera.position.copy(ch.pos);
       controls.target.copy(ch.target);
@@ -329,6 +338,9 @@ function bindResortUI() {
       }
     } else if (e.code === 'KeyR' && !e.repeat && activeChapter === 6) {
       dropMenuEl.classList.toggle('hidden');
+    } else if (e.code === 'KeyC' && !e.repeat && activeChapter === 6) {
+      skiCamMode = skiCamMode === 'chase' ? 'hero' : 'chase';
+      showToast(skiCamMode === 'hero' ? 'Hero 3/4 Carving Camera' : 'Dynamic Chase Camera');
     } else if (e.key >= '1' && e.key <= '7' && !e.repeat) {
       selectChapter(parseInt(e.key, 10) - 1);
     }
@@ -345,7 +357,7 @@ function animateResort(now) {
   prevTime = now;
 
   infra.update(dt);
-  atmosphere.update(dt);
+  atmosphere.update(dt, camera.position);
   autonomousRiders.update(dt);
   explorer.update(dt, activeChapter === 6);
 
@@ -353,39 +365,76 @@ function animateResort(now) {
     const s = explorer.state;
     const spdNorm = THREE.MathUtils.clamp(s.speedKmh / 95, 0, 1);
 
-    // Cold Smoke dynamic chase camera: subtle speed FOV kick, banked carving roll, slope look-ahead!
-    const targetFov = s.ridingLift ? 44 : THREE.MathUtils.lerp(44, 54, spdNorm * spdNorm);
+    // Keep razor-sharp 4096×4096 shadow frustum locked tightly around the playable cartoon skier!
+    _shadowCenter.set(s.x, s.y, s.z);
+    atmosphere.focusShadowOn(_shadowCenter, 58);
+
+    // Cold Smoke dynamic chase camera OR Hero 3/4 Carving Camera (toggle with C!)
+    const targetFov = s.ridingLift ? 44 : skiCamMode === 'hero' ? 38 : THREE.MathUtils.lerp(42, 52, spdNorm * spdNorm);
     if (Math.abs(camera.fov - targetFov) > 0.04) {
       camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, Math.min(1, dt * 4.5));
       camera.updateProjectionMatrix();
     }
 
-    const followDist = s.ridingLift ? 18 : THREE.MathUtils.lerp(8.6, 7.6, spdNorm);
-    const followH = s.ridingLift ? 8.5 : THREE.MathUtils.lerp(4.4, 3.8, spdNorm);
+    const fwdX = Math.sin(s.heading);
+    const fwdZ = Math.cos(s.heading);
     const leftX = Math.cos(s.heading);
     const leftZ = -Math.sin(s.heading);
-    // Swing subtly to the outside of a hard carve so your carved tracks & cold-smoke plume frame cinematically!
-    const carveOffset = s.ridingLift ? 0 : -s.lean * 2.2;
-    const cx = s.x - Math.sin(s.heading) * followDist + leftX * carveOffset;
-    const cz = s.z - Math.cos(s.heading) * followDist + leftZ * carveOffset;
-    const cy = Math.max(getElevation(cx, cz) + 2.2, s.y + followH);
 
-    // Cold Smoke slope-aware framing: follow terrain pitch ahead so the skier sits cleanly at ~58% height
-    // (well ABOVE the bottom HUD pills!) with skis, spray, and trailing dual carved tracks in full view!
-    const lookAhead = s.ridingLift ? 10.0 : 5.2;
-    const lx = s.x + Math.sin(s.heading) * lookAhead;
-    const lz = s.z + Math.cos(s.heading) * lookAhead;
-    const groundAhead = getElevation(lx, lz);
-    const ly = s.ridingLift ? s.y + 0.8 : Math.min(s.y - 0.15, groundAhead + 0.55);
+    let cx, cy, cz, lx, ly, lz;
+    if (skiCamMode === 'hero' && !s.ridingLift) {
+      // Cold Smoke front-3/4 cinematic carving camera: keeps the ENTIRE cartoon skier
+      // (spiky hair, grin, sky-blue goggles, both poles, bent knees, curved skis & dual tracks)
+      // framed cleanly ABOVE the bottom telemetry HUD!
+      const sideSign = s.lean >= -0.05 ? 1 : -1;
+      cx = s.x + fwdX * 5.6 + leftX * (sideSign * 4.2);
+      cz = s.z + fwdZ * 5.6 + leftZ * (sideSign * 4.2);
+      cy = Math.max(getElevation(cx, cz) + 2.1, s.y + 2.55);
+      lx = s.x - fwdX * 0.6;
+      lz = s.z - fwdZ * 0.6;
+      ly = s.y + 0.08;
+    } else {
+      const followDist = s.ridingLift ? 18 : THREE.MathUtils.lerp(7.4, 6.6, spdNorm);
+      const followH = s.ridingLift ? 8.5 : THREE.MathUtils.lerp(3.6, 3.1, spdNorm);
+      const carveOffset = s.ridingLift ? 0 : -s.lean * 2.55;
+      cx = s.x - fwdX * followDist + leftX * carveOffset;
+      cz = s.z - fwdZ * followDist + leftZ * carveOffset;
+      cy = Math.max(getElevation(cx, cz) + 2.1, s.y + followH);
+
+      const lookAhead = s.ridingLift ? 10.0 : 4.2;
+      lx = s.x + fwdX * lookAhead;
+      lz = s.z + fwdZ * lookAhead;
+      const groundAhead = getElevation(lx, lz);
+      ly = s.ridingLift ? s.y + 0.8 : Math.min(s.y + 0.15, groundAhead + 0.75);
+    }
+
+    // Line-of-sight terrain clearance: prevent steep couloir cliff walls from ever occluding the skier!
+    if (!s.ridingLift) {
+      const anchorY = s.y + 1.05;
+      let liftNeeded = 0;
+      for (let k = 1; k <= 6; k++) {
+        const frac = k / 6;
+        const sx = THREE.MathUtils.lerp(s.x, cx, frac);
+        const sz = THREE.MathUtils.lerp(s.z, cz, frac);
+        const rayY = THREE.MathUtils.lerp(anchorY, cy, frac);
+        const terrainY = getElevation(sx, sz) + 1.35;
+        if (terrainY > rayY) {
+          liftNeeded = Math.max(liftNeeded, (terrainY - rayY) / frac);
+        }
+      }
+      if (liftNeeded > 0) {
+        cy += Math.min(liftNeeded + 0.4, 14.0);
+      }
+    }
 
     smoothCam.set(cx, cy, cz);
     smoothLook.set(lx, ly, lz);
-    camera.position.lerp(smoothCam, Math.min(1, dt * 7.0));
-    controls.target.lerp(smoothLook, Math.min(1, dt * 9.5));
+    camera.position.lerp(smoothCam, Math.min(1, dt * 7.5));
+    controls.target.lerp(smoothLook, Math.min(1, dt * 10.0));
     camera.lookAt(controls.target);
 
-    // Subtle banked camera roll INTO hard carves (Cold Smoke feel!)
-    const targetRoll = s.ridingLift ? 0 : THREE.MathUtils.clamp(s.lean * 0.05, -0.05, 0.05);
+    // Subtle banked camera roll INTO hard carves in Chase Cam (Cold Smoke feel!)
+    const targetRoll = s.ridingLift || skiCamMode === 'hero' ? 0 : THREE.MathUtils.clamp(s.lean * 0.05, -0.05, 0.05);
     camera.rotateZ(targetRoll);
 
     // Responsive jump charge meter (updates every frame while holding Space!)
@@ -428,7 +477,8 @@ function animateResort(now) {
     } else if (activeChapter === 2 && autonomousRiders.riders[0]) {
       const r = autonomousRiders.riders[0];
       const desiredT = r.pos;
-      const desiredP = new THREE.Vector3(desiredT.x - 13, desiredT.y + 9.5, desiredT.z + 13);
+      const desiredP = new THREE.Vector3(desiredT.x - 11.5, desiredT.y + 7.5, desiredT.z + 11.5);
+      atmosphere.focusShadowOn(desiredT, 72);
       if (r.justWrapped) {
         camera.position.copy(desiredP);
         controls.target.copy(desiredT);
@@ -511,7 +561,11 @@ async function ensureRevelstokeInitialized() {
     infra = createResortInfrastructure(keyCoords, buildingFootprints);
     resortRoot.add(infra.group);
 
-    atmosphere = createAtmosphere(scene, renderer, (glow) => infra.setNightGlow(glow));
+    atmosphere = createAtmosphere(scene, renderer, (glow, sDir) => {
+      infra.setNightGlow(glow);
+      if (terrain && sDir) terrain.setSunDirection(sDir);
+    });
+    terrain.setSunDirection(atmosphere.getSunDirection());
 
     loadingFill.style.width = '98%';
     loadingSub.textContent = 'Launching 64 downhill skiers & chute riders...';
@@ -536,6 +590,7 @@ async function ensureRevelstokeInitialized() {
       treeCount: forest.count,
       riderCount: autonomousRiders.riders.length,
       applyLight: (m) => atmosphere.applyMode(m),
+      setSkiCamMode: (mode) => { skiCamMode = mode === 'hero' ? 'hero' : 'chase'; },
     });
 
     loadingFill.style.width = '100%';
