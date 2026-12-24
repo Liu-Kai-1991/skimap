@@ -1,0 +1,19 @@
+{
+  "gridW": 513,
+  "gridH": 417,
+  "bbox": {
+    "latMin": 50.936,
+    "latMax": 50.996,
+    "lonMin": -118.198,
+    "lonMax": -118.068
+  },
+  "centerLat": 50.966,
+  "centerLon": -118.133,
+  "metersPerDegLat": 111320,
+  "metersPerDegLon": 70107.27078202133,
+  "widthMeters": 9114,
+  "depthMeters": 6679,
+  "minElevMeters": 437,
+  "maxElevMeters": 2448.2,
+  "source": "AWS Mapzen Terrarium Open Elevation Tiles (NRCan CDEM z=13, unblurred 513x417)"
+}

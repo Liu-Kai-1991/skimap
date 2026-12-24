@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Winter Studies — 3D World Ski Atlas</title>
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <!-- ===================================================================== -->
+  <!-- HOME VIEW: Interactive Swiss-Editorial World Ski Atlas                -->
+  <!-- ===================================================================== -->
+  <section id="home-view" class="home-view">
+    <header class="home-header">
+      <div class="home-brand">
+        <div class="brand-lockup">
+          <span class="brand-star" aria-hidden="true">&#10022;</span>
+          <span class="brand-name">WINTER STUDIES</span>
+        </div>
+        <span class="home-divider"></span>
+        <span class="home-title">World Ski Atlas &mdash; 1:1 Miniature Alpine Models</span>
+      </div>
+
+      <div class="home-controls">
+        <div class="map-legend">
+          <span class="legend-item"><i class="leg-dot live"></i> Live 3D (1)</span>
+          <span class="legend-item"><i class="leg-dot planned"></i> Study Planned (11)</span>
+        </div>
+        <div class="map-zoom-group" aria-label="Map zoom controls">
+          <button id="map-zoom-in" class="zoom-btn" type="button" title="Zoom in">+</button>
+          <button id="map-zoom-out" class="zoom-btn" type="button" title="Zoom out">&minus;</button>
+          <button id="map-zoom-reset" class="zoom-btn wide" type="button" title="Reset global view">Reset</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Full-viewport Interactive Natural Earth World Map -->
+    <main id="map-stage" class="map-stage"></main>
+
+    <!-- Cursor Hover Tooltip -->
+    <div id="map-tooltip" class="map-tooltip hidden" role="tooltip"></div>
+
+    <!-- Bottom-Left Selected Resort Architectural Dossier (sits cleanly over South Pacific) -->
+    <aside id="resort-dossier" class="resort-dossier" aria-live="polite"></aside>
+
+    <!-- Bottom Region Switcher & Swiss-Editorial Caption -->
+    <footer class="home-footer">
+      <div id="map-regions" class="region-tabs" role="tablist" aria-label="Ski regions"></div>
+      <div class="home-footer-caption">
+        CLICK A LIVE RESORT PIN TO ENTER 3D &bull; DRAG TO PAN &bull; SCROLL TO ZOOM
+      </div>
+    </footer>
+  </section>
+
+  <!-- ===================================================================== -->
+  <!-- RESORT 3D VIEW: Revelstoke Mountain Resort 1:1 Real-Scale Diorama     -->
+  <!-- ===================================================================== -->
+  <section id="resort-view" class="resort-view hidden">
+    <div id="canvas-container"></div>
+
+    <!-- Minimalist Swiss-Editorial Masthead (PLAYGOD / WINTER STUDIES Style) -->
+    <header class="masthead">
+      <div class="masthead-top">
+        <button id="btn-back-home" class="back-home-btn" type="button" title="Return to World Ski Atlas">
+          &larr; World Map
+        </button>
+        <div class="brand-lockup">
+          <span class="brand-star" aria-hidden="true">&#10022;</span>
+          <span class="brand-name">REVELSTOKE</span>
+        </div>
+        <span class="study-tag">01</span>
+      </div>
+      <div class="chapter-kicker" id="chapter-kicker">01 &nbsp;/&nbsp; THE MOUNTAIN</div>
+      <h1 class="chapter-headline" id="chapter-headline">Mount Mackenzie, 1:1 Scale</h1>
+      <p class="chapter-meta" id="chapter-meta">50.958&deg;N 118.163&deg;W &bull; NRCan CDEM + 117 OSM Runs &bull; 1,713 m Vert</p>
+    </header>
+
+    <!-- Quiet Editorial Top-Right Action Pills -->
+    <nav class="top-actions">
+      <button id="btn-trails" class="ed-btn" title="Toggle all 117 real OpenStreetMap ski trails by difficulty">
+        <span class="dot-trail"></span>
+        <span>Trail Map</span>
+      </button>
+
+      <button id="btn-light" class="ed-btn" title="Switch studio daylight, alpenglow, or blue hour">
+        <span id="light-label">Daylight</span>
+      </button>
+
+      <div class="drop-wrap hidden" id="drop-wrap">
+        <button id="btn-drop" class="ed-btn">Drop In <kbd>R</kbd></button>
+        <div id="drop-menu" class="drop-menu hidden"></div>
+      </div>
+
+      <button id="btn-export" class="ed-btn" title="Download watertight 3D .GLB diorama">
+        <span>.GLB</span>
+      </button>
+    </nav>
+
+    <!-- Lift Boarding Prompt (Ski Mode) -->
+    <div id="lift-prompt" class="lift-prompt hidden">
+      <kbd>E</kbd>
+      <span id="lift-prompt-text">Ride Revelation Gondola</span>
+    </div>
+
+    <!-- Subtle Ski Explorer Telemetry Pill (visible only in 07 / SKI EXPLORE) -->
+    <div id="ski-telemetry" class="ski-telemetry hidden">
+      <div class="tel-block">
+        <span class="tel-val" id="ski-speed">0</span>
+        <span class="tel-unit">KM/H</span>
+      </div>
+      <div class="tel-sep"></div>
+      <div class="tel-block">
+        <span class="tel-val" id="ski-elev">2,225</span>
+        <span class="tel-unit">M</span>
+      </div>
+      <div class="tel-sep"></div>
+      <div class="tel-run" id="ski-run">The Last Spike</div>
+      <div class="tel-sep"></div>
+      <div class="tel-keys">
+        <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Carve &bull; <kbd>Space</kbd> Jump &bull; <kbd>E</kbd> Lift
+      </div>
+    </div>
+
+    <!-- Subtle Toast Notice -->
+    <div id="toast" class="toast hidden"></div>
+
+    <!-- Bottom Editorial 7-Chapter Navigation Bar -->
+    <footer class="chapter-bar">
+      <div class="chapter-tabs" id="chapter-tabs">
+        <button class="chap-btn active" data-chap="0"><span>01</span> The Mountain</button>
+        <button class="chap-btn" data-chap="1"><span>02</span> The Chutes</button>
+        <button class="chap-btn" data-chap="2"><span>03</span> The Riders</button>
+        <button class="chap-btn" data-chap="3"><span>04</span> The Lodge</button>
+        <button class="chap-btn" data-chap="4"><span>05</span> The Loop</button>
+        <button class="chap-btn" data-chap="5"><span>06</span> North Bowl</button>
+        <button class="chap-btn accent" data-chap="6"><span>07</span> Ski Explore</button>
+      </div>
+      <div class="chapter-footer-row">
+        <div class="progress-dashes" id="progress-dashes">
+          <i class="active"></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        </div>
+        <span class="footer-caption" id="footer-caption">DRAG TO ORBIT &bull; SCROLL TO ZOOM &bull; 1:1 REAL METRIC TOPOGRAPHY</span>
+      </div>
+    </footer>
+
+    <!-- Clean Gallery Loading Screen (shown only on first 3D resort initialization) -->
+    <div id="loading-screen" class="loading-screen hidden">
+      <div class="loading-inner">
+        <div class="loading-mark">&#10022; REVELSTOKE &nbsp;/&nbsp; WINTER STUDIES 01</div>
+        <div class="loading-bar-track"><div class="loading-bar-fill" id="loading-fill"></div></div>
+        <div class="loading-sub" id="loading-sub">Loading NRCan CDEM topography &amp; OpenStreetMap runs...</div>
+      </div>
+    </div>
+  </section>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
