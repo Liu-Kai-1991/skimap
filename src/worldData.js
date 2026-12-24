@@ -197,23 +197,67 @@ export function getMogulFactor(wx, wz) {
   return best;
 }
 
-export function getGroomedFactor(wx, wz) {
+export function getGroomedInfo(wx, wz) {
   let best = 0;
+  let bestCross = 0;
   for (let i = 0; i < _groomedSegments.length; i++) {
     const s = _groomedSegments[i];
     if (wx < s.minX || wx > s.maxX || wz < s.minZ || wz > s.maxZ) continue;
-    const d2 = distToSegmentSq(wx, wz, s.ax, s.az, s.bx, s.bz);
-    const outer = s.r + 1.2;
+    const abx = s.bx - s.ax;
+    const abz = s.bz - s.az;
+    const lenSq = abx * abx + abz * abz;
+    const t = lenSq > 1e-6 ? clamp(((wx - s.ax) * abx + (wz - s.az) * abz) / lenSq, 0, 1) : 0;
+    const dx = wx - (s.ax + abx * t);
+    const dz = wz - (s.az + abz * t);
+    const d2 = dx * dx + dz * dz;
+    const outer = s.r + 1.25;
     if (d2 < outer * outer) {
       const d = Math.sqrt(d2);
-      const f = 1.0 - smoothstep((d - s.r * 0.62) / (outer - s.r * 0.62));
+      const f = 1.0 - smoothstep((d - s.r * 0.65) / (outer - s.r * 0.65));
       if (f > best) {
         best = f;
-        if (best >= 0.99) return 1.0;
+        const invL = lenSq > 1e-6 ? 1 / Math.sqrt(lenSq) : 0;
+        // Signed perpendicular distance across the ski run centerline (in world units, 1u = 10m)
+        bestCross = (dx * -abz + dz * abx) * invL;
       }
     }
   }
-  return best;
+  return { factor: best, crossDist: bestCross };
+}
+
+export function getGroomedFactor(wx, wz) {
+  return getGroomedInfo(wx, wz).factor;
+}
+
+// Query live snowpack condition under skis for Cold Smoke carving/powder/mogul physics!
+export function getSnowCondition(wx, wz) {
+  const elevM = getRealElevMeters(wx, wz);
+  const ci = elevM > 1840 ? getChuteInfo(wx, wz) : { insideChute: 0 };
+  const groomed = getGroomedFactor(wx, wz);
+  const lift = getLiftLineFactor(wx, wz);
+  const mogul = getMogulFactor(wx, wz);
+  const piste = getPisteFactor(wx, wz);
+
+  // Powder depth 0 (firm packed corduroy) -> 1 (deep high-alpine powder / off-piste)
+  const altPowder = smoothstep((elevM - 1050) / 950);
+  let powder = clamp(0.18 + altPowder * 0.55 - groomed * 0.62 + ci.insideChute * 0.35 + (1 - piste) * 0.35, 0.06, 1.0);
+  if (lift > 0.35) powder = Math.min(powder, 0.42); // Lift lines are skied-out firmer moguls
+
+  let surface = 'Alpine Powder';
+  if (lift > 0.42 && groomed < 0.4) surface = 'Lift-Line Moguls';
+  else if (ci.insideChute > 0.35) surface = 'Chute Powder';
+  else if (groomed > 0.42) surface = 'Groomed Corduroy';
+  else if (mogul > 0.42) surface = 'Ungroomed Moguls';
+  else if (piste < 0.15 && elevM < 1850) surface = 'Forest Powder';
+
+  return {
+    surface,
+    powder,
+    groomed,
+    mogul: groomed > 0.5 ? 0 : mogul,
+    lift,
+    chute: ci.insideChute,
+  };
 }
 
 // Continuous Monolithic Mountain Elevation:

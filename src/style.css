@@ -320,6 +320,60 @@ kbd {
   color: var(--blue-tag);
 }
 
+.tel-surface {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(45, 104, 184, 0.11);
+  color: var(--ink);
+}
+
+.jump-charge-bar {
+  position: fixed;
+  bottom: 138px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 23;
+  background: var(--surface);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 5px 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  box-shadow: 0 6px 20px rgba(20, 27, 36, 0.12);
+}
+
+.jump-charge-bar.hidden {
+  display: none;
+}
+
+.jc-label {
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: var(--accent);
+}
+
+.jc-track {
+  width: 96px;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(20, 27, 36, 0.12);
+  overflow: hidden;
+}
+
+.jc-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #2d68b8, #c93f3b);
+  border-radius: 999px;
+}
+
 .tel-keys {
   font-size: 11px;
   color: var(--muted);

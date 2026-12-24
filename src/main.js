@@ -35,6 +35,9 @@ const skiTelemetryEl = document.getElementById('ski-telemetry');
 const skiSpeedEl = document.getElementById('ski-speed');
 const skiElevEl = document.getElementById('ski-elev');
 const skiRunEl = document.getElementById('ski-run');
+const skiSurfaceEl = document.getElementById('ski-surface');
+const jumpChargeBarEl = document.getElementById('jump-charge-bar');
+const jumpChargeFillEl = document.getElementById('jump-charge-fill');
 const liftPromptEl = document.getElementById('lift-prompt');
 const liftPromptText = document.getElementById('lift-prompt-text');
 const dropWrapEl = document.getElementById('drop-wrap');
@@ -199,10 +202,10 @@ function buildEditorialChapters(keyCoords) {
     {
       kicker: '07  /  SKI EXPLORE',
       headline: 'Ski the Real Chutes & Bowls',
-      meta: '1:1 True Metric Physics  •  Drop into Any Chute with R  •  Ride Any Lift with E',
-      caption: 'WASD CARVE  •  SPACE JUMP  •  E RIDE LIFT  •  R CHUTE DROP-IN',
+      meta: 'Carve & Skid Physics  •  Carved Snow Tracks  •  Cold-Smoke Powder Spray',
+      caption: 'A/D CARVE  •  W/SHIFT TUCK  •  S SKID/BRAKE  •  HOLD SPACE JUMP  •  R DROP-IN',
       skiMode: true,
-      fov: 46,
+      fov: 45,
       overview: false,
     },
   ];
@@ -227,6 +230,7 @@ function selectChapter(idx, instant = false) {
   if (!isSki) {
     liftPromptEl.classList.add('hidden');
     dropMenuEl.classList.add('hidden');
+    if (jumpChargeBarEl) jumpChargeBarEl.classList.add('hidden');
   }
 
   controls.enabled = !isSki;
@@ -347,20 +351,52 @@ function animateResort(now) {
 
   if (activeChapter === 6) {
     const s = explorer.state;
-    const followDist = s.ridingLift ? 18 : 11.5;
-    const followH = s.ridingLift ? 8.5 : 5.8;
-    const cx = s.x - Math.sin(s.heading) * followDist;
-    const cz = s.z - Math.cos(s.heading) * followDist;
-    const cy = Math.max(getElevation(cx, cz) + 2.4, s.y + followH);
+    const spdNorm = THREE.MathUtils.clamp(s.speedKmh / 95, 0, 1);
+
+    // Cold Smoke dynamic chase camera: subtle speed FOV kick, banked carving roll, slope look-ahead!
+    const targetFov = s.ridingLift ? 44 : THREE.MathUtils.lerp(44, 54, spdNorm * spdNorm);
+    if (Math.abs(camera.fov - targetFov) > 0.04) {
+      camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, Math.min(1, dt * 4.5));
+      camera.updateProjectionMatrix();
+    }
+
+    const followDist = s.ridingLift ? 18 : THREE.MathUtils.lerp(8.6, 7.6, spdNorm);
+    const followH = s.ridingLift ? 8.5 : THREE.MathUtils.lerp(4.4, 3.8, spdNorm);
+    const leftX = Math.cos(s.heading);
+    const leftZ = -Math.sin(s.heading);
+    // Swing subtly to the outside of a hard carve so your carved tracks & cold-smoke plume frame cinematically!
+    const carveOffset = s.ridingLift ? 0 : -s.lean * 2.2;
+    const cx = s.x - Math.sin(s.heading) * followDist + leftX * carveOffset;
+    const cz = s.z - Math.cos(s.heading) * followDist + leftZ * carveOffset;
+    const cy = Math.max(getElevation(cx, cz) + 2.2, s.y + followH);
+
+    // Cold Smoke slope-aware framing: follow terrain pitch ahead so the skier sits cleanly at ~58% height
+    // (well ABOVE the bottom HUD pills!) with skis, spray, and trailing dual carved tracks in full view!
+    const lookAhead = s.ridingLift ? 10.0 : 5.2;
+    const lx = s.x + Math.sin(s.heading) * lookAhead;
+    const lz = s.z + Math.cos(s.heading) * lookAhead;
+    const groundAhead = getElevation(lx, lz);
+    const ly = s.ridingLift ? s.y + 0.8 : Math.min(s.y - 0.15, groundAhead + 0.55);
 
     smoothCam.set(cx, cy, cz);
-    smoothLook.set(s.x + Math.sin(s.heading) * 10, s.y + 0.8, s.z + Math.cos(s.heading) * 10);
-    camera.position.lerp(smoothCam, Math.min(1, dt * 6));
-    controls.target.lerp(smoothLook, Math.min(1, dt * 8));
+    smoothLook.set(lx, ly, lz);
+    camera.position.lerp(smoothCam, Math.min(1, dt * 7.0));
+    controls.target.lerp(smoothLook, Math.min(1, dt * 9.5));
     camera.lookAt(controls.target);
 
+    // Subtle banked camera roll INTO hard carves (Cold Smoke feel!)
+    const targetRoll = s.ridingLift ? 0 : THREE.MathUtils.clamp(s.lean * 0.05, -0.05, 0.05);
+    camera.rotateZ(targetRoll);
+
+    // Responsive jump charge meter (updates every frame while holding Space!)
+    if (jumpChargeBarEl && jumpChargeFillEl) {
+      const showCharge = s.charge > 0.02;
+      jumpChargeBarEl.classList.toggle('hidden', !showCharge);
+      if (showCharge) jumpChargeFillEl.style.width = `${Math.round(s.charge * 100)}%`;
+    }
+
     hudAccum += dt;
-    if (hudAccum > 0.12) {
+    if (hudAccum > 0.10) {
       hudAccum = 0;
       skiSpeedEl.textContent = s.speedKmh;
       skiElevEl.textContent = Math.max(480, Math.round(getRealElevMeters(s.x, s.z))).toLocaleString();
@@ -370,6 +406,7 @@ function animateResort(now) {
         : nearest
         ? nearest.name
         : 'Alpine Powder';
+      if (skiSurfaceEl) skiSurfaceEl.textContent = s.surface || 'Alpine Powder';
 
       nearbyLift = !s.ridingLift ? infra.findNearbyLift(s.x, s.z, 10) : null;
       if (nearbyLift) {

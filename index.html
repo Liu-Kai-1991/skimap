@@ -102,6 +102,12 @@
       <span id="lift-prompt-text">Ride Revelation Gondola</span>
     </div>
 
+    <!-- Jump Charge Bar (appears smoothly while holding Space to wind up a jump!) -->
+    <div id="jump-charge-bar" class="jump-charge-bar hidden">
+      <span class="jc-label">JUMP POP</span>
+      <div class="jc-track"><div class="jc-fill" id="jump-charge-fill"></div></div>
+    </div>
+
     <!-- Subtle Ski Explorer Telemetry Pill (visible only in 07 / SKI EXPLORE) -->
     <div id="ski-telemetry" class="ski-telemetry hidden">
       <div class="tel-block">
@@ -114,10 +120,11 @@
         <span class="tel-unit">M</span>
       </div>
       <div class="tel-sep"></div>
-      <div class="tel-run" id="ski-run">The Last Spike</div>
+      <div class="tel-run" id="ski-run">Powder Assault</div>
+      <span class="tel-surface" id="ski-surface">Chute Powder</span>
       <div class="tel-sep"></div>
       <div class="tel-keys">
-        <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Carve &bull; <kbd>Space</kbd> Jump &bull; <kbd>E</kbd> Lift
+        <kbd>A</kbd><kbd>D</kbd> Carve &bull; <kbd>W</kbd> Tuck &bull; <kbd>S</kbd> Skid &bull; <kbd>Space</kbd> Hold Jump
       </div>
     </div>
 
