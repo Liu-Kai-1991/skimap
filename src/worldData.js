@@ -20,6 +20,37 @@ let _mogulSegments = [];
 let _groomedSegments = [];
 let _roadSegments = [];
 let _buildingFootprints = [];
+let _meshGrid = null;
+
+// Register the exact rendered PlaneGeometry vertex height grid so 1:1 skiers,
+// tracks, and cameras hug the exact rasterized snow triangles with 0 mm error!
+export function registerTerrainMeshGrid(heights, segX, segZ) {
+  _meshGrid = { heights, segX, segZ, stride: segX + 1 };
+}
+
+export function getSurfaceElevation(wx, wz) {
+  if (!_meshGrid) return getElevation(wx, wz);
+  const { heights, segX, segZ, stride } = _meshGrid;
+  const gx = clamp(((wx + BLOCK_W * 0.5) / BLOCK_W) * segX, 0, segX - 1e-5);
+  const gz = clamp(((wz + BLOCK_D * 0.5) / BLOCK_D) * segZ, 0, segZ - 1e-5);
+  const ix = Math.floor(gx);
+  const iz = Math.floor(gz);
+  const fx = gx - ix;
+  const fz = gz - iz;
+
+  const row0 = iz * stride;
+  const row1 = (iz + 1) * stride;
+  const h00 = heights[row0 + ix];
+  const h10 = heights[row0 + ix + 1];
+  const h01 = heights[row1 + ix];
+  const h11 = heights[row1 + ix + 1];
+
+  // Exact Three.js PlaneGeometry diagonal split: (0,0)-(0,1)-(1,0) and (0,1)-(1,1)-(1,0)
+  if (fx + fz <= 1.0) {
+    return h00 + (h10 - h00) * fx + (h01 - h00) * fz;
+  }
+  return h11 + (h01 - h11) * (1.0 - fx) + (h10 - h11) * (1.0 - fz);
+}
 
 function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;

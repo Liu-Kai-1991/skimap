@@ -2,12 +2,19 @@ import * as THREE from 'three';
 import {
   BLOCK_D,
   BLOCK_W,
+  METERS_PER_UNIT,
   getElevation,
   getSnowCondition,
+  getSurfaceElevation,
   getTerrainNormal,
   getWorldData,
   isInsideBlock,
 } from './worldData.js';
+
+// True 1:1 scale factor in our 1 unit = 10 m world:
+// Canonical rig height is ~1.45 -> 0.145 * 1.45 = 0.21 units (~2.1 m incl. spiky cartoon hair,
+// eyes at ~1.68 m, skis ~2.25 m) — properly proportioned beside 25-35 m trees & 25 m lift stations!
+const REAL_SKIER_SCALE = 0.145;
 
 // Vibrant stylized cartoon ski suit palettes (hero = iconic cartoon crimson red!)
 const RIDER_PALETTES = [
@@ -1102,21 +1109,21 @@ function createSkiTrackRibbon(scene, maxSegments = 520, baseWidth = 0.24) {
   }
 
   function stamp(x, y, z, perpX, perpZ, skidAmt = 0, powderAmt = 0.3) {
-    const hover = 0.048;
-    const liftY = y + hover;
+    const hover = 0.008;
+    const liftY = getSurfaceElevation(x, z) + hover;
     if (!prev) {
       prev = { x, y: liftY, z, px: perpX, pz: perpZ, hw: baseWidth * 0.48 };
       return;
     }
     const dist = Math.hypot(x - prev.x, z - prev.z);
-    if (dist < 0.16) return;
-    if (dist > 3.6) {
+    if (dist < 0.038) return;
+    if (dist > 1.2) {
       prev = { x, y: liftY, z, px: perpX, pz: perpZ, hw: baseWidth * 0.48 };
       return;
     }
 
     // Crisp narrow parallel ski rail during carves; widens gently only when skidding sideways!
-    const hw = baseWidth * (0.48 + skidAmt * 1.15 + powderAmt * 0.16);
+    const hw = baseWidth * (0.48 + skidAmt * 1.25 + powderAmt * 0.18);
     const pHW = prev.hw;
 
     const axL = prev.x - prev.px * pHW;
@@ -1129,11 +1136,11 @@ function createSkiTrackRibbon(scene, maxSegments = 520, baseWidth = 0.24) {
     const bxR = x + perpX * hw;
     const bzR = z + perpZ * hw;
 
-    // Clamp cross-width edge elevation near centerline so tracks NEVER project up vertical cliff walls!
-    const ayL = THREE.MathUtils.clamp(getElevation(axL, azL) + hover, prev.y - 0.14, prev.y + 0.14);
-    const ayR = THREE.MathUtils.clamp(getElevation(axR, azR) + hover, prev.y - 0.14, prev.y + 0.14);
-    const byL = THREE.MathUtils.clamp(getElevation(bxL, bzL) + hover, liftY - 0.14, liftY + 0.14);
-    const byR = THREE.MathUtils.clamp(getElevation(bxR, bzR) + hover, liftY - 0.14, liftY + 0.14);
+    // Exact rendered triangle elevation so tracks sit cleanly 8 cm flush on every triangle!
+    const ayL = THREE.MathUtils.clamp(getSurfaceElevation(axL, azL) + hover, prev.y - 0.04, prev.y + 0.04);
+    const ayR = THREE.MathUtils.clamp(getSurfaceElevation(axR, azR) + hover, prev.y - 0.04, prev.y + 0.04);
+    const byL = THREE.MathUtils.clamp(getSurfaceElevation(bxL, bzL) + hover, liftY - 0.04, liftY + 0.04);
+    const byR = THREE.MathUtils.clamp(getSurfaceElevation(bxR, bzR) + hover, liftY - 0.04, liftY + 0.04);
 
     const i = cursor;
     cursor = (cursor + 1) % maxSegments;
@@ -1242,10 +1249,10 @@ function createColdSmokeSpray(scene) {
 
   const puffMat = new THREE.PointsMaterial({
     map: createSoftPuffTexture(),
-    size: 2.65,
+    size: 0.46,
     sizeAttenuation: true,
     transparent: true,
-    opacity: 0.76,
+    opacity: 0.78,
     vertexColors: true,
     depthWrite: false,
   });
@@ -1266,7 +1273,7 @@ function createColdSmokeSpray(scene) {
   const grainMat = new THREE.PointsMaterial({
     map: createSparkleDotTexture(),
     color: 0xffffff,
-    size: 0.50,
+    size: 0.075,
     sizeAttenuation: true,
     transparent: true,
     opacity: 0.92,
@@ -1277,17 +1284,17 @@ function createColdSmokeSpray(scene) {
   grainPoints.frustumCulled = false;
   scene.add(grainPoints);
 
-  function emitPlume(x, y, z, vx, vy, vz, count = 2, powder = 0.5) {
+  function emitPlume(x, y, z, vx, vy, vz, count = 2, powder = 0.5, spread = 0.08) {
     for (let k = 0; k < count; k++) {
       const i = pCur;
       pCur = (pCur + 1) % maxPuffs;
-      pPos[i * 3] = x + (Math.random() - 0.5) * 0.35;
-      pPos[i * 3 + 1] = y + 0.1 + Math.random() * 0.25;
-      pPos[i * 3 + 2] = z + (Math.random() - 0.5) * 0.35;
-      pVel[i * 3] = vx + (Math.random() - 0.5) * 1.9;
-      pVel[i * 3 + 1] = vy + 0.9 + Math.random() * (1.4 + powder * 1.6);
-      pVel[i * 3 + 2] = vz + (Math.random() - 0.5) * 1.9;
-      const life = (0.58 + Math.random() * 0.68) * (0.75 + powder * 0.75);
+      pPos[i * 3] = x + (Math.random() - 0.5) * spread;
+      pPos[i * 3 + 1] = y + 0.02 + Math.random() * (spread * 0.8);
+      pPos[i * 3 + 2] = z + (Math.random() - 0.5) * spread;
+      pVel[i * 3] = vx + (Math.random() - 0.5) * 0.24;
+      pVel[i * 3 + 1] = vy + 0.12 + Math.random() * (0.18 + powder * 0.22);
+      pVel[i * 3 + 2] = vz + (Math.random() - 0.5) * 0.24;
+      const life = (0.55 + Math.random() * 0.72) * (0.75 + powder * 0.75);
       pLife[i] = life;
       pMaxLife[i] = life;
       const shade = 0.90 + Math.random() * 0.10;
@@ -1297,17 +1304,17 @@ function createColdSmokeSpray(scene) {
     }
   }
 
-  function emitGrains(x, y, z, vx, vy, vz, count = 3) {
+  function emitGrains(x, y, z, vx, vy, vz, count = 3, spread = 0.06) {
     for (let k = 0; k < count; k++) {
       const i = gCur;
       gCur = (gCur + 1) % maxGrains;
-      gPos[i * 3] = x + (Math.random() - 0.5) * 0.25;
-      gPos[i * 3 + 1] = y + 0.08 + Math.random() * 0.2;
-      gPos[i * 3 + 2] = z + (Math.random() - 0.5) * 0.25;
-      gVel[i * 3] = vx + (Math.random() - 0.5) * 3.2;
-      gVel[i * 3 + 1] = vy + 1.4 + Math.random() * 2.8;
-      gVel[i * 3 + 2] = vz + (Math.random() - 0.5) * 3.2;
-      gLife[i] = 0.35 + Math.random() * 0.35;
+      gPos[i * 3] = x + (Math.random() - 0.5) * spread;
+      gPos[i * 3 + 1] = y + 0.02 + Math.random() * spread;
+      gPos[i * 3 + 2] = z + (Math.random() - 0.5) * spread;
+      gVel[i * 3] = vx + (Math.random() - 0.5) * 0.36;
+      gVel[i * 3 + 1] = vy + 0.18 + Math.random() * 0.32;
+      gVel[i * 3 + 2] = vz + (Math.random() - 0.5) * 0.36;
+      gLife[i] = 0.38 + Math.random() * 0.38;
     }
   }
 
@@ -1318,10 +1325,10 @@ function createColdSmokeSpray(scene) {
       if (pLife[i] <= 0) {
         pPos[i * 3 + 1] = -9999;
       } else {
-        const drag = Math.exp(-dt * 2.8);
+        const drag = Math.exp(-dt * 2.6);
         pVel[i * 3] *= drag;
         pVel[i * 3 + 2] *= drag;
-        pVel[i * 3 + 1] = THREE.MathUtils.lerp(pVel[i * 3 + 1], -0.62, Math.min(1, dt * 3.4));
+        pVel[i * 3 + 1] = THREE.MathUtils.lerp(pVel[i * 3 + 1], -0.09, Math.min(1, dt * 3.2));
         pPos[i * 3] += pVel[i * 3] * dt;
         pPos[i * 3 + 1] += pVel[i * 3 + 1] * dt;
         pPos[i * 3 + 2] += pVel[i * 3 + 2] * dt;
@@ -1342,7 +1349,7 @@ function createColdSmokeSpray(scene) {
       if (gLife[i] <= 0) {
         gPos[i * 3 + 1] = -9999;
       } else {
-        gVel[i * 3 + 1] -= 13.5 * dt;
+        gVel[i * 3 + 1] -= 1.25 * dt;
         gPos[i * 3] += gVel[i * 3] * dt;
         gPos[i * 3 + 1] += gVel[i * 3 + 1] * dt;
         gPos[i * 3 + 2] += gVel[i * 3 + 2] * dt;
@@ -1549,17 +1556,17 @@ export function createAutonomousRiders(scene) {
   const { osm } = getWorldData();
   const { mainCurves, chuteCurves } = extractStrictlyDownhillCurves(osm.pistes);
 
-  // Dual crisp narrow carved ski track ribbons behind hero tracked rider (03 The Riders)!
-  const heroTrackL = createSkiTrackRibbon(scene, 260, 0.088);
-  const heroTrackR = createSkiTrackRibbon(scene, 260, 0.088);
+  // Dual crisp narrow 1:1 carved ski track ribbons behind hero tracked rider (03 The Riders)!
+  const heroTrackL = createSkiTrackRibbon(scene, 560, 0.014);
+  const heroTrackR = createSkiTrackRibbon(scene, 560, 0.014);
 
   const riders = [];
 
   function spawnRiderOn(cEntry, idx, tightChute = false) {
-    // Keep hero rider (idx === 0) as the iconic spiky-haired red cartoon skier!
+    // Keep hero rider (idx === 0) as the iconic spiky-haired red cartoon skier at true 1:1 human scale!
     const isSnowboarder = idx > 0 && idx % 3 === 0;
     const palette = RIDER_PALETTES[idx % RIDER_PALETTES.length];
-    const baseScale = idx === 0 ? 0.92 : 0.78;
+    const baseScale = idx === 0 ? REAL_SKIER_SCALE : REAL_SKIER_SCALE * 0.96;
     const rider = createMiniatureRider(palette, isSnowboarder, baseScale);
     group.add(rider.root);
 
@@ -1582,7 +1589,8 @@ export function createAutonomousRiders(scene) {
       len: cEntry.len,
       runName: cEntry.name,
       t: idx === 0 ? 0.22 : 0.08 + ((idx * 0.173) % 0.80),
-      speedUnits: tightChute ? 3.8 + (idx % 3) * 0.55 : straightBomber ? 5.6 : 3.4 + (idx % 4) * 0.65,
+      // True 1:1 downhill skiing speeds: 0.95..1.85 world units/s = 34..67 km/h real!
+      speedUnits: tightChute ? 1.05 + (idx % 3) * 0.16 : straightBomber ? 1.75 : 1.0 + (idx % 4) * 0.18,
       pos: new THREE.Vector3(),
       heading: 0,
       leanSmooth: 0,
@@ -1652,7 +1660,8 @@ export function createAutonomousRiders(scene) {
         1.0 - THREE.MathUtils.smoothstep(r.t, 0.93, 0.985)
       );
 
-      r.pos.set(cur.x, cur.y, cur.z);
+      const surfY = getSurfaceElevation(cur.x, cur.z);
+      r.pos.set(cur.x, surfY, cur.z);
       r.initialized = true;
       r.rider.root.position.copy(r.pos);
       r.rider.root.rotation.set(0, r.heading, 0);
@@ -1674,7 +1683,7 @@ export function createAutonomousRiders(scene) {
       if (i === 0 && edgeFade > 0.6) {
         const lx = Math.cos(r.heading);
         const lz = -Math.sin(r.heading);
-        const halfStance = 0.16 * r.baseScale;
+        const halfStance = RIG_LEN.stanceHalfW * r.baseScale * 1.12;
         const skidAmt = Math.min(0.65, Math.abs(r.leanSmooth) * 0.55);
         heroTrackL.stamp(cur.x + lx * halfStance, cur.y, cur.z + lz * halfStance, lx, lz, skidAmt, 0.28);
         heroTrackR.stamp(cur.x - lx * halfStance, cur.y, cur.z - lz * halfStance, lx, lz, skidAmt, 0.28);
@@ -1707,7 +1716,7 @@ export function createPlayableExplorer(scene, treePositions, cliffColliders, onE
       headStyle: 'spiky',
     },
     false,
-    1.04
+    REAL_SKIER_SCALE
   );
   skierMesh.root.name = 'PlayableExplorerSkier';
   skierMesh.root.visible = false;
@@ -1723,15 +1732,15 @@ export function createPlayableExplorer(scene, treePositions, cliffColliders, onE
       headStyle: 'spiky',
     },
     true,
-    1.04
+    REAL_SKIER_SCALE
   );
   boarderMesh.root.name = 'PlayableExplorerSnowboarder';
   boarderMesh.root.visible = false;
   scene.add(boarderMesh.root);
 
-  const trackL = createSkiTrackRibbon(scene, 560, 0.095);
-  const trackR = createSkiTrackRibbon(scene, 560, 0.095);
-  const trackBoard = createSkiTrackRibbon(scene, 560, 0.145);
+  const trackL = createSkiTrackRibbon(scene, 1200, 0.015);
+  const trackR = createSkiTrackRibbon(scene, 1200, 0.015);
+  const trackBoard = createSkiTrackRibbon(scene, 1200, 0.026);
   const spray = createColdSmokeSpray(scene);
 
   const cell = 8;
@@ -1745,6 +1754,8 @@ export function createPlayableExplorer(scene, treePositions, cliffColliders, onE
   }
   insertObs(treePositions);
   insertObs(cliffColliders);
+  const treeHitCooldown = new Map();
+  let simTime = 0;
 
   const state = {
     rideMode: 'skier', // 'skier' | 'snowboarder'
@@ -1811,7 +1822,7 @@ export function createPlayableExplorer(scene, treePositions, cliffColliders, onE
     const activeMesh = getActiveMesh();
     activeMesh.root.position.set(state.x, state.y, state.z);
     activeMesh.root.rotation.set(0, state.heading, 0);
-    spray.emitPlume(state.x, state.y + 0.35, state.z, 0, 1.4, 0, 6, 0.7);
+    spray.emitPlume(state.x, state.y + 0.08, state.z, 0, 0.25, 0, 6, 0.7, 0.14);
     if (onEvent) onEvent({ type: 'rideMode', mode: next });
     return next;
   }
@@ -1838,10 +1849,11 @@ export function createPlayableExplorer(scene, treePositions, cliffColliders, onE
     state.ridingLift = null;
     state.x = x;
     state.z = z;
-    state.y = getElevation(x, z);
+    state.y = getSurfaceElevation(x, z);
     state.heading = heading;
-    state.vx = Math.sin(heading) * 2.2;
-    state.vz = Math.cos(heading) * 2.2;
+    // Gentle real-scale starting glide (~14 km/h = 0.40 world units/s!)
+    state.vx = Math.sin(heading) * 0.40;
+    state.vz = Math.cos(heading) * 0.40;
     state.vy = 0;
     state.steerSmooth = state.steerVel = 0;
     state.lean = state.leanVel = state.edge = 0;
@@ -1923,6 +1935,7 @@ export function createPlayableExplorer(scene, treePositions, cliffColliders, onE
 
   function update(dt, active) {
     const safeDt = Math.max(0, dt);
+    simTime += safeDt;
     const isBoard = state.rideMode === 'snowboarder';
     const activeMesh = getActiveMesh();
 
@@ -1933,9 +1946,9 @@ export function createPlayableExplorer(scene, treePositions, cliffColliders, onE
     trackBoard.mesh.visible = active;
 
     spray.update(safeDt);
-    trackL.age(safeDt, 32);
-    trackR.age(safeDt, 32);
-    trackBoard.age(safeDt, 32);
+    trackL.age(safeDt, 45);
+    trackR.age(safeDt, 45);
+    trackBoard.age(safeDt, 45);
 
     if (!active) {
       wasJumpHeld = false;
@@ -1949,17 +1962,17 @@ export function createPlayableExplorer(scene, treePositions, cliffColliders, onE
         const dx = r.lift.boardX - r.lift.endX;
         const dz = r.lift.boardZ - r.lift.endZ;
         const h = Math.atan2(dx, dz) + 0.3;
-        spawnAt(r.lift.endX + Math.sin(h) * 3.5, r.lift.endZ + Math.cos(h) * 3.5, h);
+        spawnAt(r.lift.endX + Math.sin(h) * 2.4, r.lift.endZ + Math.cos(h) * 2.4, h);
         if (onEvent) onEvent({ type: 'liftFinish', lift: r.lift });
         return;
       }
       r.lift.upCurve.getPointAt(r.t, liftPos);
       r.lift.upCurve.getTangentAt(r.t, liftTan);
       state.x = liftPos.x;
-      state.y = liftPos.y - 1.0;
+      state.y = liftPos.y - 0.85;
       state.z = liftPos.z;
       state.heading = Math.atan2(liftTan.x, liftTan.z);
-      state.speedKmh = 22;
+      state.speedKmh = 20;
       state.surface = 'Chairlift / Gondola';
       state.climbing = false;
       activeMesh.root.position.set(state.x, state.y, state.z);
@@ -1973,7 +1986,8 @@ export function createPlayableExplorer(scene, treePositions, cliffColliders, onE
     const steerW = Math.abs(rawSteer) >= Math.abs(state.steerSmooth) ? 11.5 : 18.5;
     [state.steerSmooth, state.steerVel] = stepSpring(state.steerSmooth, state.steerVel, rawSteer, steerW, safeDt);
 
-    const normal = getTerrainNormal(state.x, state.z, 1.15);
+    // Sample terrain normal over 4 m local footprint around our real-scale skier
+    const normal = getTerrainNormal(state.x, state.z, 0.42);
     const snow = getSnowCondition(state.x, state.z);
     state.powder = snow.powder;
 
@@ -1983,9 +1997,9 @@ export function createPlayableExplorer(scene, treePositions, cliffColliders, onE
     const vAlong0 = state.vx * fwdX0 + state.vz * fwdZ0;
 
     // Follow travel velocity direction when gliding forward (never flip heading backwards if slowing to a stop uphill!)
-    if (!state.climbing && horizSpeed > 1.2 && vAlong0 > 0.4) {
+    if (!state.climbing && horizSpeed > 0.16 && vAlong0 > 0.06) {
       const travelHeading = Math.atan2(state.vx, state.vz);
-      state.heading = lerpAngle(state.heading, travelHeading, Math.min(1, safeDt * 13));
+      state.heading = lerpAngle(state.heading, travelHeading, Math.min(1, safeDt * 12));
     }
 
     const fwdX = Math.sin(state.heading);
@@ -2000,12 +2014,21 @@ export function createPlayableExplorer(scene, treePositions, cliffColliders, onE
     const slopeSin = normal.x * fwdX + normal.z * fwdZ;
     const slopeCos = normal.y;
 
-    // Detect Uphill / Flat Walk Mode when player holds W/Up at low speed on uphill or flat ground!
-    // (When carrying high speed uphill, momentum glides naturally uphill while slowing down by slope degree!)
-    const climbEnter = state.grounded && keys.fwd && !keys.back && !state.charging &&
-      ((slopeSin < 0.045 && horizSpeed < 3.9) || (slopeSin < 0.08 && horizSpeed < 1.6));
-    const climbStay = state.climbing && state.grounded && keys.fwd && !keys.back && !state.charging &&
-      slopeSin < 0.085 && horizSpeed < 4.8;
+    // Detect Uphill / Flat Walk Mode when player holds W/Up at low speed (< ~16 km/h = 0.45 u/s) on uphill/flat!
+    const climbEnter =
+      state.grounded &&
+      keys.fwd &&
+      !keys.back &&
+      !state.charging &&
+      ((slopeSin < 0.045 && horizSpeed < 0.45) || (slopeSin < 0.08 && horizSpeed < 0.22));
+    const climbStay =
+      state.climbing &&
+      state.grounded &&
+      keys.fwd &&
+      !keys.back &&
+      !state.charging &&
+      slopeSin < 0.085 &&
+      horizSpeed < 0.55;
     state.climbing = climbEnter || climbStay;
     state.climbBlend = THREE.MathUtils.lerp(state.climbBlend, state.climbing ? 1 : 0, Math.min(1, safeDt * 10));
 
@@ -2018,16 +2041,16 @@ export function createPlayableExplorer(scene, treePositions, cliffColliders, onE
     const wantTuck = !state.climbing && (keys.fwd || keys.tuck) && !keys.back && !state.charging && slopeSin >= -0.02;
     state.tuck = THREE.MathUtils.lerp(state.tuck, wantTuck ? 1 : 0, Math.min(1, safeDt * 6.5));
 
-    // 2. Realistic Alpine Jump / Ollie Charge & Release (Space)
-    // Crisp realistic jump height (~0.32u quick hop .. ~0.92u full charged pop — never moon-gravity!)
+    // 2. Realistic 1:1 Alpine Jump / Ollie Charge & Release (Space)
+    // Real-scale vertical pop: quick tap ~0.35 m hop .. full charge ~1.1 m athletic alpine pop!
     if (state.grounded) {
       if (keys.jumpHeld) {
         state.charging = true;
         state.climbing = false;
         state.charge = Math.min(1, state.charge + safeDt / 0.48);
       } else if (wasJumpHeld && state.charging) {
-        const popPower = THREE.MathUtils.lerp(3.2, 5.4, 1 - Math.pow(1 - state.charge, 2));
-        const speedBonus = Math.min(0.75, horizSpeed * 0.035);
+        const popPower = THREE.MathUtils.lerp(0.30, 0.52, 1 - Math.pow(1 - state.charge, 2));
+        const speedBonus = Math.min(0.08, horizSpeed * 0.035);
         state.vy = popPower + speedBonus;
         state.vx += normal.x * popPower * 0.14;
         state.vz += normal.z * popPower * 0.14;
@@ -2036,8 +2059,8 @@ export function createPlayableExplorer(scene, treePositions, cliffColliders, onE
         state.charging = false;
         state.charge = 0;
         resetAllTrails();
-        spray.emitPlume(state.x, state.y + 0.12, state.z, -fwdX * 1.1, 1.4, -fwdZ * 1.1, 5, snow.powder);
-        spray.emitGrains(state.x, state.y + 0.12, state.z, -fwdX * 1.6, 2.0, -fwdZ * 1.6, 6);
+        spray.emitPlume(state.x, state.y + 0.02, state.z, -fwdX * 0.16, 0.22, -fwdZ * 0.16, 5, snow.powder);
+        spray.emitGrains(state.x, state.y + 0.02, state.z, -fwdX * 0.22, 0.30, -fwdZ * 0.22, 6);
       } else {
         state.charging = false;
         state.charge = Math.max(0, state.charge - safeDt * 8.0);
@@ -2048,9 +2071,8 @@ export function createPlayableExplorer(scene, treePositions, cliffColliders, onE
     }
     wasJumpHeld = keys.jumpHeld;
 
-    // 3. Ground Physics: EITHER Uphill Walk Mode OR True Slope-Degree Carving & Momentum Physics!
+    // 3. True 1:1 Ground Physics (1 unit = 10 m, real descent ~10+ minutes from summit to village!)
     if (state.grounded && state.climbing) {
-      // Smooth responsive on-the-spot heading steering so you can pick your line right out of any bowl!
       if (Math.abs(state.steerSmooth) > 0.04) {
         state.heading += state.steerSmooth * 2.35 * safeDt;
       }
@@ -2059,9 +2081,9 @@ export function createPlayableExplorer(scene, treePositions, cliffColliders, onE
       const cLeftX = Math.cos(state.heading);
       const cLeftZ = -Math.sin(state.heading);
 
-      // Uphill walking speed scales naturally with uphill slope steepness (slower on steep grades!)
+      // Realistic uphill walking speed (~5-9 km/h = 0.14..0.25 world units/s, slower on steep pitches!)
       const uphillSteep = THREE.MathUtils.clamp(-slopeSin, 0, 0.75);
-      const baseClimbSpeed = THREE.MathUtils.lerp(3.2, 1.45, THREE.MathUtils.clamp(uphillSteep * 1.5, 0, 1));
+      const baseClimbSpeed = THREE.MathUtils.lerp(0.25, 0.12, THREE.MathUtils.clamp(uphillSteep * 1.5, 0, 1));
 
       [state.lean, state.leanVel] = stepSpring(state.lean, state.leanVel, state.steerSmooth * 0.18, 10.0, safeDt);
       [state.beta, state.betaVel] = stepSpring(state.beta, state.betaVel, 0, 12.0, safeDt);
@@ -2069,33 +2091,30 @@ export function createPlayableExplorer(scene, treePositions, cliffColliders, onE
       state.carveG = 0;
 
       if (isBoard) {
-        // SNOWBOARDER UPHILL WALK: Rhythmic Bunny-Hop / Penguin-Jump climb!
+        // SNOWBOARDER UPHILL WALK: Rhythmic sideways toe-edge Bunny-Hop climb!
         state.climbPhase += safeDt * 6.6;
-        const cyc = ((state.climbPhase % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2) / (Math.PI * 2);
+        const cyc = (((state.climbPhase % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)) / (Math.PI * 2);
         let hopAdvanceSpeed = 0;
         if (cyc < 0.34) {
-          // Pre-hop crouch wind-up (board edge dug into snow — holds steady, zero backward slip!)
           state.hopArc = 0;
           state.hopSquat = Math.sin((cyc / 0.34) * Math.PI);
-          hopAdvanceSpeed = baseClimbSpeed * 0.12;
+          hopAdvanceSpeed = baseClimbSpeed * 0.10;
           prevHopWasAir = false;
         } else if (cyc < 0.80) {
-          // Airborne uphill bunny-hop! Propels forward/uphill cleanly with each jump!
           const u = (cyc - 0.34) / 0.46;
           state.hopArc = Math.sin(u * Math.PI);
           state.hopSquat = 0;
           hopAdvanceSpeed = baseClimbSpeed * 2.05;
           prevHopWasAir = true;
         } else {
-          // Soft landing absorption + tiny snow puff on touchdown!
           const u = (cyc - 0.80) / 0.20;
           state.hopArc = 0;
           state.hopSquat = Math.sin(u * Math.PI) * 0.72;
-          hopAdvanceSpeed = baseClimbSpeed * 0.28;
+          hopAdvanceSpeed = baseClimbSpeed * 0.24;
           if (prevHopWasAir) {
             prevHopWasAir = false;
-            spray.emitPlume(state.x, state.y + 0.08, state.z, -cFwdX * 0.8, 0.85, -cFwdZ * 0.8, 3, snow.powder);
-            spray.emitGrains(state.x, state.y + 0.08, state.z, -cFwdX * 1.0, 1.1, -cFwdZ * 1.0, 3);
+            spray.emitPlume(state.x, state.y + 0.015, state.z, -cFwdX * 0.10, 0.12, -cFwdZ * 0.10, 3, snow.powder);
+            spray.emitGrains(state.x, state.y + 0.015, state.z, -cFwdX * 0.14, 0.16, -cFwdZ * 0.14, 3);
             trackBoard.stamp(state.x, state.y, state.z, cLeftX, cLeftZ, 0.55, snow.powder);
             trackBoard.resetTrail();
           }
@@ -2111,14 +2130,14 @@ export function createPlayableExplorer(scene, treePositions, cliffColliders, onE
         const stepSign = stepWave >= 0 ? 1 : -1;
         if (stepSign !== prevStepSign) {
           prevStepSign = stepSign;
-          const footSide = stepSign * 0.24;
+          const footSide = stepSign * 0.035;
           spray.emitPlume(
             state.x + cLeftX * footSide,
-            state.y + 0.06,
+            state.y + 0.015,
             state.z + cLeftZ * footSide,
-            -cFwdX * 0.7,
-            0.55,
-            -cFwdZ * 0.7,
+            -cFwdX * 0.09,
+            0.09,
+            -cFwdZ * 0.09,
             2,
             snow.powder
           );
@@ -2134,23 +2153,22 @@ export function createPlayableExplorer(scene, treePositions, cliffColliders, onE
       state.hopArc = THREE.MathUtils.lerp(state.hopArc, 0, Math.min(1, safeDt * 14));
       state.hopSquat = THREE.MathUtils.lerp(state.hopSquat, 0, Math.min(1, safeDt * 14));
 
-      // Carving Lean -> Edge Bite -> Sidecut Arc & Hockey-Stop / Slash Skid Physics
-      const maxLean = THREE.MathUtils.clamp(0.58 + horizSpeed * 0.036, 0.58, 1.05) * (1 - 0.30 * state.tuck);
+      // Real 1:1 Carving Lean -> Edge Bite -> Realistic Sidecut Arc (14-20 m carving radius!)
+      const maxLean = THREE.MathUtils.clamp(0.55 + horizSpeed * 0.28, 0.55, 1.04) * (1 - 0.30 * state.tuck);
       const targetLean = Math.sign(state.steerSmooth) * Math.pow(Math.abs(state.steerSmooth), 1.15) * maxLean;
 
-      const leanWn = THREE.MathUtils.lerp(9.5, 7.6, THREE.MathUtils.clamp((horizSpeed - 10) / 14, 0, 1));
+      const leanWn = THREE.MathUtils.lerp(9.5, 7.6, THREE.MathUtils.clamp((horizSpeed - 1.0) / 1.5, 0, 1));
       [state.lean, state.leanVel] = stepSpring(state.lean, state.leanVel, targetLean, leanWn, safeDt);
 
-      // Snowboard feels slightly surfier on edge initiation than razor-edge twin skis
       const boardLag = isBoard ? 1.25 : 1.0;
       const engaging = state.lean * state.edge >= 0 && Math.abs(state.lean) > Math.abs(state.edge);
       const biteTau = THREE.MathUtils.lerp(0.075, 0.23, snow.powder) * boardLag * (engaging ? 1.0 : 0.5);
       state.edge = state.lean + (state.edge - state.lean) * Math.exp(-safeDt / biteTau);
 
       const grip = THREE.MathUtils.lerp(1.22, 0.86, snow.powder) * (1 - snow.mogul * 0.14) * (isBoard ? 0.94 : 1.0);
-      const wantCarveLat = Math.tan(state.edge) * 14.5 * grip;
-      const maxCarveLat = 17.5 * grip;
-      const washOut = Math.max(0, (Math.abs(wantCarveLat) - maxCarveLat) / Math.max(1, maxCarveLat));
+      const wantCarveLat = Math.tan(state.edge) * 1.38 * grip;
+      const maxCarveLat = 1.75 * grip;
+      const washOut = Math.max(0, (Math.abs(wantCarveLat) - maxCarveLat) / Math.max(0.1, maxCarveLat));
 
       const brakeSkid = keys.back
         ? Math.abs(state.steerSmooth) > 0.12
@@ -2159,35 +2177,34 @@ export function createPlayableExplorer(scene, treePositions, cliffColliders, onE
         : 0;
       const targetBeta =
         THREE.MathUtils.clamp(brakeSkid + Math.sign(state.edge) * washOut * 0.65, -1.18, 1.18) *
-        THREE.MathUtils.smoothstep(horizSpeed, 1.2, 4.5);
+        THREE.MathUtils.smoothstep(horizSpeed, 0.15, 0.55);
 
       [state.beta, state.betaVel] = stepSpring(state.beta, state.betaVel, targetBeta, 14.0, safeDt);
 
-      // TRUE SLOPE-DEGREE GRAVITY ACCELERATION & UPHILL DECELERATION!
-      // Gravity along slope = g * sin(slope): accelerates downhill by slope angle AND
-      // naturally decelerates sharply when momentum carries the rider UPHILL!
-      const gSlope = 23.5;
+      // REAL 1:1 NEWTONIAN SLOPE-DEGREE GRAVITY (g = 10.5 m/s^2 = 1.05 world units/s^2!)
+      // Accelerates downhill proportional to sin(slope); decelerates sharply uphill by uphill grade!
+      const gSlope = 1.05;
       state.vx += normal.x * gSlope * safeDt;
       state.vz += normal.z * gSlope * safeDt;
 
-      // Subtle aerodynamic downhill tuck boost (scaled by downhill grade, never adds free energy uphill!)
+      // Subtle aerodynamic downhill tuck advantage (scaled by downhill grade)
       if (wantTuck && slopeSin > 0.01) {
-        const tuckBoost = 3.2 * Math.min(1, slopeSin * 3.0);
+        const tuckBoost = 0.14 * Math.min(1, slopeSin * 3.0);
         state.vx += fwdX * tuckBoost * safeDt;
         state.vz += fwdZ * tuckBoost * safeDt;
       }
 
-      // True sidecut carving lateral acceleration
+      // True sidecut carving lateral acceleration (real 0.8-1.7 G turns!)
       const clampedCarve = THREE.MathUtils.clamp(wantCarveLat, -maxCarveLat, maxCarveLat);
-      const speedTurnGate = THREE.MathUtils.smoothstep(horizSpeed, 0.5, 3.8);
+      const speedTurnGate = THREE.MathUtils.smoothstep(horizSpeed, 0.08, 0.45);
       const aLat = clampedCarve * speedTurnGate;
-      state.carveG = Math.abs(aLat) / 14.0;
+      state.carveG = Math.abs(aLat) / 1.05;
 
       state.vx += leftX * aLat * safeDt;
       state.vz += leftZ * aLat * safeDt;
 
-      // Easy in-place turning whenever moving slowly so you can aim out of any bowl
-      if (horizSpeed < 3.6 && Math.abs(state.steerSmooth) > 0.08) {
+      // Responsive slow-speed turning so you can aim effortlessly out of any bowl
+      if (horizSpeed < 0.45 && Math.abs(state.steerSmooth) > 0.08) {
         state.heading += state.steerSmooth * 2.15 * safeDt;
       }
 
@@ -2196,12 +2213,11 @@ export function createPlayableExplorer(scene, treePositions, cliffColliders, onE
 
       const sinBeta = Math.abs(Math.sin(state.beta));
 
-      // Slope-angle-mapped Coulomb snow friction + realistic significant uphill resistance + aero drag!
-      // On snow: F_friction = mu * g * cos(theta) opposing travel direction
-      const muSnow = THREE.MathUtils.lerp(0.055, 0.145, snow.powder) + snow.mogul * 0.065;
+      // Real snow Coulomb friction (mu * g * cos(theta)) + deeper forest powder drag + significant uphill resistance!
+      // Terminal speeds: ~35 km/h green, ~45-62 km/h forest glades & carving, ~80-95 km/h steep groomed tuck!
+      const muSnow = THREE.MathUtils.lerp(0.055, 0.175, snow.powder) + snow.mogul * 0.060;
       const coulombDecel = muSnow * gSlope * slopeCos;
-      // Extra snow/edge resistance when gliding uphill (significant realistic uphill slowdown proportional to grade!)
-      const uphillGradeDecel = slopeSin < 0 && vFwd > 0 ? (-slopeSin) * 10.5 : 0.0;
+      const uphillGradeDecel = slopeSin < 0 && vFwd > 0 ? (-slopeSin) * 0.62 : 0.0;
 
       if (vFwd > 0) {
         vFwd = Math.max(0, vFwd - (coulombDecel + uphillGradeDecel) * safeDt);
@@ -2209,24 +2225,24 @@ export function createPlayableExplorer(scene, treePositions, cliffColliders, onE
         vFwd = Math.min(0, vFwd + coulombDecel * safeDt);
       }
 
-      const skidBrake = sinBeta * (keys.back ? 2.75 : 1.45) + (keys.back ? 1.25 : 0);
-      const aeroDrag = THREE.MathUtils.lerp(0.012, 0.0058, state.tuck) * Math.abs(vFwd);
+      const skidBrake = sinBeta * (keys.back ? 2.6 : 1.35) + (keys.back ? 1.15 : 0);
+      const powderAero = snow.powder > 0.6 ? 0.08 * (snow.powder - 0.6) : 0;
+      const aeroDrag = (THREE.MathUtils.lerp(0.115, 0.055, state.tuck) + powderAero) * Math.abs(vFwd);
       vFwd *= Math.exp(-(skidBrake + aeroDrag) * safeDt);
 
-      // Lateral edge bite eliminates unwanted sideways drift except during intentional skid!
       vLat *= Math.exp(-THREE.MathUtils.lerp(8.5, 4.6, sinBeta) * safeDt);
-      vFwd = THREE.MathUtils.clamp(vFwd, -3.5, 29.0);
+      vFwd = THREE.MathUtils.clamp(vFwd, -0.45, 3.4); // max ~122 km/h real!
 
       state.vx = fwdX * vFwd + leftX * vLat;
       state.vz = fwdZ * vFwd + leftZ * vLat;
 
-      // Stamp crisp carved snow tracks (dual narrow rails for Skier; single bold rail/slash for Snowboarder!)
-      if (horizSpeed > 0.8) {
+      // Stamp crisp 1:1 carved snow tracks (dual 15 cm rails for Skier; single 26 cm rail for Snowboarder!)
+      if (horizSpeed > 0.12) {
         const skidFrac = THREE.MathUtils.clamp(sinBeta * 1.15, 0, 1);
         if (isBoard) {
           trackBoard.stamp(state.x, state.y, state.z, leftX, leftZ, skidFrac, snow.powder);
         } else {
-          const stanceHalf = RIG_LEN.stanceHalfW * 1.12;
+          const stanceHalf = RIG_LEN.stanceHalfW * REAL_SKIER_SCALE * 1.12;
           trackL.stamp(
             state.x + leftX * stanceHalf,
             state.y,
@@ -2248,23 +2264,23 @@ export function createPlayableExplorer(scene, treePositions, cliffColliders, onE
         }
       }
 
-      // Cold Smoke rooster-tail powder spray emitted off outside carving/skidding edge!
+      // Cold Smoke 1:1 rooster-tail powder spray off outside carving/skidding edge!
       const sprayIntensity =
         (Math.abs(state.edge) * (isBoard ? 1.65 : 1.45) + sinBeta * 2.6 + snow.powder * 0.48) *
-        THREE.MathUtils.smoothstep(horizSpeed, 2.2, 10.5);
-      sprayAccum += sprayIntensity * safeDt * 36;
+        THREE.MathUtils.smoothstep(horizSpeed, 0.28, 1.35);
+      sprayAccum += sprayIntensity * safeDt * 34;
       if (sprayAccum >= 1.0) {
         const emitN = Math.min(4, Math.floor(sprayAccum));
         sprayAccum -= emitN;
         const outSign = -(Math.sign(state.edge + state.beta) || 1);
-        const throwSpeed = 1.65 + horizSpeed * 0.25 + sinBeta * 3.1;
-        const svx = leftX * outSign * throwSpeed - fwdX * (horizSpeed * 0.14);
-        const svz = leftZ * outSign * throwSpeed - fwdZ * (horizSpeed * 0.14);
-        const svy = 0.72 + snow.powder * 1.55 + sinBeta * 1.25;
+        const throwSpeed = 0.22 + horizSpeed * 0.26 + sinBeta * 0.38;
+        const svx = leftX * outSign * throwSpeed - fwdX * (horizSpeed * 0.15);
+        const svz = leftZ * outSign * throwSpeed - fwdZ * (horizSpeed * 0.15);
+        const svy = 0.11 + snow.powder * 0.18 + sinBeta * 0.16;
         spray.emitPlume(
-          state.x + leftX * outSign * 0.24,
-          state.y + 0.12,
-          state.z + leftZ * outSign * 0.24,
+          state.x + leftX * outSign * 0.04,
+          state.y + 0.02,
+          state.z + leftZ * outSign * 0.04,
           svx,
           svy,
           svz,
@@ -2273,9 +2289,9 @@ export function createPlayableExplorer(scene, treePositions, cliffColliders, onE
         );
         if (Math.random() < 0.78) {
           spray.emitGrains(
-            state.x + leftX * outSign * 0.22,
-            state.y + 0.14,
-            state.z + leftZ * outSign * 0.22,
+            state.x + leftX * outSign * 0.04,
+            state.y + 0.02,
+            state.z + leftZ * outSign * 0.04,
             svx * 1.35,
             svy * 1.25,
             svz * 1.35,
@@ -2284,9 +2300,9 @@ export function createPlayableExplorer(scene, treePositions, cliffColliders, onE
         }
       }
     } else {
-      // Airborne flight physics with crisp realistic gravity (zero floaty moon jumps!)
+      // Airborne 1:1 flight physics (real gravity ~11.5 m/s^2 = 1.15 u/s^2!)
       state.airTime += safeDt;
-      state.vy -= 21.5 * safeDt;
+      state.vy -= 1.15 * safeDt;
       state.carveG = 0;
       state.hopArc = 0;
       state.hopSquat = 0;
@@ -2310,7 +2326,9 @@ export function createPlayableExplorer(scene, treePositions, cliffColliders, onE
     if (state.z < -maxZ) { state.z = -maxZ; state.vz = Math.abs(state.vz) * 0.4; }
     if (state.z > maxZ) { state.z = maxZ; state.vz = -Math.abs(state.vz) * 0.4; }
 
-    // Tree collision deflection
+    // NON-STUCKABLE TREE INTERACTION:
+    // Brushing under or past a snow-laden spruce shakes loose a vivid cascade of falling white snow
+    // from the boughs + soft speed brush & gentle lateral glance — NEVER traps or blocks the skier!
     const gx = Math.floor(state.x / cell);
     const gz = Math.floor(state.z / cell);
     for (let dx = -1; dx <= 1; dx++) {
@@ -2320,35 +2338,67 @@ export function createPlayableExplorer(scene, treePositions, cliffColliders, onE
         for (const obs of bucket) {
           const tx = state.x - obs.x;
           const tz = state.z - obs.z;
-          const minD = obs.r + 0.40;
+          const brushR = Math.max(0.42, obs.r * 0.92);
           const d2 = tx * tx + tz * tz;
-          if (d2 < minD * minD && d2 > 1e-4) {
-            const d = Math.sqrt(d2);
-            state.x = obs.x + (tx / d) * minD;
-            state.z = obs.z + (tz / d) * minD;
-            state.vx = state.vx * 0.55 + (tx / d) * 2.5;
-            state.vz = state.vz * 0.55 + (tz / d) * 2.5;
-            spray.emitPlume(state.x, state.y + 0.4, state.z, (tx / d) * 2.5, 1.5, (tz / d) * 2.5, 5, 0.7);
+          if (d2 < brushR * brushR) {
+            const lastHit = treeHitCooldown.get(obs) || -99;
+            if (simTime - lastHit > 0.55) {
+              treeHitCooldown.set(obs, simTime);
+              // Vivid shower of alpine snow shaken off the overhead spruce branches right into view!
+              spray.emitPlume(
+                state.x,
+                state.y + 0.24,
+                state.z,
+                state.vx * 0.35,
+                0.30,
+                state.vz * 0.35,
+                16,
+                1.0,
+                0.34
+              );
+              spray.emitGrains(
+                state.x,
+                state.y + 0.28,
+                state.z,
+                state.vx * 0.42,
+                0.38,
+                state.vz * 0.42,
+                20,
+                0.32
+              );
+              if (!state.climbing) {
+                state.vx *= 0.80;
+                state.vz *= 0.80;
+              }
+            }
+            // Soft sideways-only glancing steer away from trunk center (never blocks or bounces backward!)
+            const d = Math.sqrt(d2) || 0.01;
+            if (d < 0.18) {
+              const sideDot = tx * leftX + tz * leftZ >= 0 ? 1 : -1;
+              const glance = 0.24 * safeDt;
+              state.x += leftX * sideDot * glance;
+              state.z += leftZ * sideDot * glance;
+            }
           }
         }
       }
     }
 
-    // 5. Ground contact, touchdown squat absorption & landing burst!
-    const groundY = getElevation(state.x, state.z);
-    if (state.y <= groundY + 0.06) {
+    // 5. Exact Barycentric Surface Contact (ZERO sinking into concave terrain triangles!)
+    const groundY = getSurfaceElevation(state.x, state.z);
+    if (state.y <= groundY + 0.015) {
       if (!state.grounded && state.airTime > 0.16) {
-        const impact = Math.min(1, Math.abs(state.vy) / 8.5);
+        const impact = Math.min(1, Math.abs(state.vy) / 0.72);
         state.landSquatVel += impact * 4.5;
-        spray.emitPlume(state.x, groundY + 0.14, state.z, 0, 1.4 + impact * 1.8, 0, 7 + Math.round(impact * 8), snow.powder);
-        spray.emitGrains(state.x, groundY + 0.14, state.z, 0, 2.0 + impact * 2.0, 0, 10);
+        spray.emitPlume(state.x, groundY + 0.02, state.z, 0, 0.22 + impact * 0.22, 0, 7 + Math.round(impact * 7), snow.powder);
+        spray.emitGrains(state.x, groundY + 0.02, state.z, 0, 0.28 + impact * 0.25, 0, 9);
         resetAllTrails();
       }
       state.y = groundY;
       state.vy = 0;
       state.grounded = true;
       state.airTime = 0;
-    } else if (state.grounded && state.y > groundY + 0.55) {
+    } else if (state.grounded && state.y > groundY + 0.12) {
       state.grounded = false;
       state.airTime = 0;
       resetAllTrails();
@@ -2363,7 +2413,7 @@ export function createPlayableExplorer(scene, treePositions, cliffColliders, onE
     // 6. Real-Time Cold Smoke 2-Bone IK Pose (Skier or Snowboarder, Carving or Uphill Walk!)
     const mogulBob =
       state.grounded && !state.climbing && snow.mogul > 0.2
-        ? Math.sin(state.x * 1.4 + state.z * 1.4) * 0.10 * snow.mogul
+        ? Math.sin(state.x * 2.2 + state.z * 2.2) * 0.10 * snow.mogul
         : 0;
     const targetCrouch = THREE.MathUtils.clamp(
       0.24 + Math.abs(state.edge) * 0.22 + Math.max(0, state.landSquat) * 0.58 + mogulBob,
@@ -2372,9 +2422,8 @@ export function createPlayableExplorer(scene, treePositions, cliffColliders, onE
     );
     state.crouch = THREE.MathUtils.lerp(state.crouch, targetCrouch, Math.min(1, safeDt * 15));
     state.airBlend = THREE.MathUtils.lerp(state.airBlend, state.grounded ? 0 : 1, Math.min(1, safeDt * 12));
-    state.swingPhase += safeDt * (3.0 + horizSpeed * 0.25);
+    state.swingPhase += safeDt * (3.0 + horizSpeed * 2.4);
 
-    // Downhill: pitch root cleanly along slope. Uphill climb: keep body upright while skis/board match slope grade!
     const rawSlopePitch = Math.asin(THREE.MathUtils.clamp(slopeSin, -0.7, 0.7));
     const rootPitch = state.grounded
       ? THREE.MathUtils.lerp(
@@ -2388,11 +2437,11 @@ export function createPlayableExplorer(scene, treePositions, cliffColliders, onE
     activeMesh.root.rotation.order = 'YXZ';
     activeMesh.root.rotation.set(rootPitch, state.heading, 0);
 
-    // Grounded contact shadow tracks terrain beneath skier/snowboarder (including uphill bunny hops!)
-    const airHeight = Math.max(0, state.y - groundY) + state.hopArc * 0.28;
-    activeMesh.contactShadow.visible = airHeight < 5.0;
-    activeMesh.contactShadow.position.y = -(Math.max(0, state.y - groundY)) + 0.05;
-    const shScale = Math.max(0.45, 1.0 - airHeight * 0.26);
+    // Grounded contact shadow tracks terrain beneath skier/snowboarder in local scale space!
+    const airHeightWorld = Math.max(0, state.y - groundY);
+    activeMesh.contactShadow.visible = airHeightWorld < 1.5;
+    activeMesh.contactShadow.position.y = -(airHeightWorld / REAL_SKIER_SCALE) + 0.05;
+    const shScale = Math.max(0.45, 1.0 - (airHeightWorld / REAL_SKIER_SCALE + state.hopArc * 0.28) * 0.24);
     activeMesh.contactShadow.scale.setScalar(shScale);
 
     playerPose.lean = state.lean;
@@ -2410,7 +2459,8 @@ export function createPlayableExplorer(scene, treePositions, cliffColliders, onE
     playerPose.uphillPitch = THREE.MathUtils.clamp(rawSlopePitch * 0.72, -0.42, 0.25);
     poseCartoonRider(activeMesh, playerPose);
 
-    state.speedKmh = Math.round(Math.hypot(state.vx, state.vz) * 3.6);
+    // True 1:1 metric speed (world units/sec * 10 m/unit * 3.6 = real KM/H!)
+    state.speedKmh = Math.round(Math.hypot(state.vx, state.vz) * METERS_PER_UNIT * 3.6);
   }
 
   return { state, spawnAt, startLiftRide, setRideMode, getRideMode: () => state.rideMode, update };

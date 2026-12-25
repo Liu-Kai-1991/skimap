@@ -219,12 +219,13 @@ export function createAtmosphere(scene, renderer, onModeExtra) {
 
   function focusShadowOn(targetVec3, halfSize = 410) {
     const sizeChanged = Math.abs(halfSize - shadowHalfSize) > 1;
+    const moveThresh = halfSize < 30 ? 0.15 : 0.8;
     const moved =
       Math.abs(targetVec3.x - shadowFocusCenter.x) +
       Math.abs(targetVec3.y - shadowFocusCenter.y) +
       Math.abs(targetVec3.z - shadowFocusCenter.z);
 
-    if (!sizeChanged && moved < 0.8) return;
+    if (!sizeChanged && moved < moveThresh) return;
 
     shadowFocusCenter.copy(targetVec3);
     if (sizeChanged) {
@@ -236,9 +237,9 @@ export function createAtmosphere(scene, renderer, onModeExtra) {
       cam.bottom = -halfSize * 0.92;
       cam.near = 20;
       cam.far = Math.max(900, 540 + halfSize * 1.8);
-      // Tighter normalBias for crisp up-close skier & spruce bough shadows!
-      sunLight.shadow.normalBias = halfSize < 120 ? 0.018 : 0.036;
-      sunLight.shadow.bias = halfSize < 120 ? -0.00018 : -0.00032;
+      // Ultra-crisp bias tuned for true 1:1 human scale (0.21-unit skier!) vs overview diorama!
+      sunLight.shadow.normalBias = halfSize < 30 ? 0.004 : halfSize < 120 ? 0.018 : 0.036;
+      sunLight.shadow.bias = halfSize < 30 ? -0.00007 : halfSize < 120 ? -0.00018 : -0.00032;
       cam.updateProjectionMatrix();
     }
     syncSunPosition();

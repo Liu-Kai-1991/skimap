@@ -171,13 +171,13 @@ function buildTimberGlassChalet(mats, w, h, d, isHero = false) {
       const vx = -w * 0.38 + (k / 7) * w * 0.76;
       const vz = d * 0.5 + 0.45 + (k % 2 ? 0.14 : -0.04);
       const body = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.055, 0.07, 0.28, 5),
+        new THREE.CylinderGeometry(0.024, 0.032, 0.12, 5),
         new THREE.MeshStandardMaterial({ color: visitorColors[k % visitorColors.length], roughness: 0.6 })
       );
-      body.position.set(vx, 0.34, vz);
+      body.position.set(vx, 0.24, vz);
       body.castShadow = true;
-      const head = new THREE.Mesh(new THREE.SphereGeometry(0.055, 6, 5), mats.charcoalSteel);
-      head.position.set(vx, 0.52, vz);
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.026, 6, 5), mats.charcoalSteel);
+      head.position.set(vx, 0.32, vz);
       g.add(body, head);
     }
   }

@@ -5,6 +5,7 @@ import {
   getElevation,
   getNearestPiste,
   getRealElevMeters,
+  getSurfaceElevation,
   loadRevelstokeWorldData,
   metersToWorldXZ,
 } from './worldData.js';
@@ -138,6 +139,12 @@ function buildEditorialChapters(keyCoords) {
     btn.innerHTML = `<span>${dp.name}</span><span class="drop-elev">${dp.elevM.toLocaleString()} m</span>`;
     btn.addEventListener('click', () => {
       explorer.spawnAt(dp.x, dp.z, dp.heading);
+      const sy = getSurfaceElevation(dp.x, dp.z);
+      const fx = Math.sin(dp.heading);
+      const fz = Math.cos(dp.heading);
+      camera.position.set(dp.x - fx * 1.0, sy + 0.48, dp.z - fz * 1.0);
+      controls.target.set(dp.x + fx * 0.5, sy + 0.08, dp.z + fz * 0.5);
+      camera.lookAt(controls.target);
       dropMenuEl.classList.add('hidden');
       showToast(`Dropped in at ${dp.name} (${dp.elevM.toLocaleString()} m)`);
     });
@@ -244,22 +251,33 @@ function selectChapter(idx, instant = false) {
 
   if (isSki) {
     camTween = null;
+    camera.near = 0.05;
+    camera.far = 2600;
     camera.fov = ch.fov;
     camera.updateProjectionMatrix();
     const dp = dropPoints[0];
     explorer.spawnAt(dp.x, dp.z, dp.heading);
-    _shadowCenter.set(dp.x, getElevation(dp.x, dp.z), dp.z);
-    atmosphere.focusShadowOn(_shadowCenter, 58);
-    showToast(`Dropped in: ${dp.name} (${dp.elevM.toLocaleString()} m) — Press C for Hero Cam, R for chutes!`);
+    const spawnY = getSurfaceElevation(dp.x, dp.z);
+    _shadowCenter.set(dp.x, spawnY, dp.z);
+    atmosphere.focusShadowOn(_shadowCenter, 16);
+    // Snap camera immediately behind the real-scale 1:1 skier so there is zero long zoom-in lag!
+    const fwdX = Math.sin(dp.heading);
+    const fwdZ = Math.cos(dp.heading);
+    camera.position.set(dp.x - fwdX * 1.0, spawnY + 0.48, dp.z - fwdZ * 1.0);
+    controls.target.set(dp.x + fwdX * 0.5, spawnY + 0.08, dp.z + fwdZ * 0.5);
+    camera.lookAt(controls.target);
+    showToast(`Dropped in: ${dp.name} (${dp.elevM.toLocaleString()} m) — 1:1 Real Scale! Press B for Board, C for Cam`);
   } else if (ch.trackRiderIndex !== undefined) {
     camTween = null;
+    camera.near = 0.05;
+    camera.far = 2800;
     camera.fov = ch.fov;
     camera.updateProjectionMatrix();
     const r = autonomousRiders.riders[ch.trackRiderIndex];
     if (r) {
       const target = r.pos.clone();
-      const pos = new THREE.Vector3(target.x - 11.5, target.y + 7.5, target.z + 11.5);
-      atmosphere.focusShadowOn(target, 72);
+      const pos = new THREE.Vector3(target.x - 1.85, target.y + 1.15, target.z + 1.85);
+      atmosphere.focusShadowOn(target, 18);
       if (instant) {
         camera.position.copy(pos);
         controls.target.copy(target);
@@ -268,6 +286,8 @@ function selectChapter(idx, instant = false) {
       }
     }
   } else if (ch.pos && ch.target) {
+    camera.near = 0.5;
+    camera.far = 4200;
     // Tighten 4096×4096 shadow map cleanly on close-up architectural chapters (04 Lodge / 05 Loop)!
     const closeHalfSize = idx === 3 || idx === 4 ? 95 : 410;
     atmosphere.focusShadowOn(closeHalfSize < 120 ? ch.target : _shadowCenter.set(0, 25, 0), closeHalfSize);
@@ -405,12 +425,12 @@ function animateResort(now) {
     const s = explorer.state;
     const spdNorm = THREE.MathUtils.clamp(s.speedKmh / 95, 0, 1);
 
-    // Keep razor-sharp 4096×4096 shadow frustum locked tightly around the playable cartoon skier!
+    // Keep razor-sharp 4096×4096 shadow frustum locked tightly around our true 1:1 scale skier (7 cm shadow texels!)
     _shadowCenter.set(s.x, s.y, s.z);
-    atmosphere.focusShadowOn(_shadowCenter, 58);
+    atmosphere.focusShadowOn(_shadowCenter, s.ridingLift ? 45 : 16);
 
-    // Cold Smoke dynamic chase camera OR Hero 3/4 Carving Camera (toggle with C!)
-    const targetFov = s.ridingLift ? 44 : skiCamMode === 'hero' ? 38 : THREE.MathUtils.lerp(42, 52, spdNorm * spdNorm);
+    // Cold Smoke dynamic chase camera OR Hero 3/4 Carving Camera tuned to true 1:1 human scale!
+    const targetFov = s.ridingLift ? 44 : skiCamMode === 'hero' ? 35 : THREE.MathUtils.lerp(42, 52, spdNorm * spdNorm);
     if (Math.abs(camera.fov - targetFov) > 0.04) {
       camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, Math.min(1, dt * 4.5));
       camera.updateProjectionMatrix();
@@ -423,54 +443,53 @@ function animateResort(now) {
 
     let cx, cy, cz, lx, ly, lz;
     if (skiCamMode === 'hero' && !s.ridingLift) {
-      // Cold Smoke front-3/4 cinematic carving camera: keeps the ENTIRE cartoon skier
-      // (spiky hair, grin, sky-blue goggles, both poles, bent knees, curved skis & dual tracks)
-      // framed cleanly ABOVE the bottom telemetry HUD!
+      // Cold Smoke front-3/4 cinematic carving camera (~9 m front-3/4 away from our 1:1 skier!)
       const sideSign = s.lean >= -0.05 ? 1 : -1;
-      cx = s.x + fwdX * 5.6 + leftX * (sideSign * 4.2);
-      cz = s.z + fwdZ * 5.6 + leftZ * (sideSign * 4.2);
-      cy = Math.max(getElevation(cx, cz) + 2.1, s.y + 2.55);
-      lx = s.x - fwdX * 0.6;
-      lz = s.z - fwdZ * 0.6;
-      ly = s.y + 0.08;
+      cx = s.x + fwdX * 0.72 + leftX * (sideSign * 0.56);
+      cz = s.z + fwdZ * 0.72 + leftZ * (sideSign * 0.56);
+      cy = Math.max(getSurfaceElevation(cx, cz) + 0.30, s.y + 0.34);
+      lx = s.x - fwdX * 0.08;
+      lz = s.z - fwdZ * 0.08;
+      ly = s.y + 0.025;
     } else {
-      const followDist = s.ridingLift ? 18 : THREE.MathUtils.lerp(7.4, 6.6, spdNorm);
-      const followH = s.ridingLift ? 8.5 : THREE.MathUtils.lerp(3.6, 3.1, spdNorm);
-      const carveOffset = s.ridingLift ? 0 : -s.lean * 2.55;
+      // Dynamic Chase Camera (~8.5-9.5 real meters behind, ~3.8-4.4 m above our 1:1 skier!)
+      const followDist = s.ridingLift ? 3.4 : THREE.MathUtils.lerp(0.95, 0.84, spdNorm);
+      const followH = s.ridingLift ? 1.5 : THREE.MathUtils.lerp(0.45, 0.39, spdNorm);
+      const carveOffset = s.ridingLift ? 0 : -s.lean * 0.32;
       cx = s.x - fwdX * followDist + leftX * carveOffset;
       cz = s.z - fwdZ * followDist + leftZ * carveOffset;
-      cy = Math.max(getElevation(cx, cz) + 2.1, s.y + followH);
+      cy = Math.max(getSurfaceElevation(cx, cz) + 0.28, s.y + followH);
 
-      const lookAhead = s.ridingLift ? 10.0 : 4.2;
+      const lookAhead = s.ridingLift ? 2.2 : 0.65;
       lx = s.x + fwdX * lookAhead;
       lz = s.z + fwdZ * lookAhead;
-      const groundAhead = getElevation(lx, lz);
-      ly = s.ridingLift ? s.y + 0.8 : Math.min(s.y + 0.15, groundAhead + 0.75);
+      const groundAhead = getSurfaceElevation(lx, lz);
+      ly = s.ridingLift ? s.y + 0.15 : Math.min(s.y + 0.03, groundAhead + 0.14);
     }
 
-    // Line-of-sight terrain clearance: prevent steep couloir cliff walls from ever occluding the skier!
+    // Line-of-sight terrain clearance scaled to 1:1 meters so steep couloir walls never block the skier!
     if (!s.ridingLift) {
-      const anchorY = s.y + 1.05;
+      const anchorY = s.y + 0.16;
       let liftNeeded = 0;
       for (let k = 1; k <= 6; k++) {
         const frac = k / 6;
         const sx = THREE.MathUtils.lerp(s.x, cx, frac);
         const sz = THREE.MathUtils.lerp(s.z, cz, frac);
         const rayY = THREE.MathUtils.lerp(anchorY, cy, frac);
-        const terrainY = getElevation(sx, sz) + 1.35;
+        const terrainY = getSurfaceElevation(sx, sz) + 0.20;
         if (terrainY > rayY) {
           liftNeeded = Math.max(liftNeeded, (terrainY - rayY) / frac);
         }
       }
       if (liftNeeded > 0) {
-        cy += Math.min(liftNeeded + 0.4, 14.0);
+        cy += Math.min(liftNeeded + 0.08, 3.0);
       }
     }
 
     smoothCam.set(cx, cy, cz);
     smoothLook.set(lx, ly, lz);
-    camera.position.lerp(smoothCam, Math.min(1, dt * 7.5));
-    controls.target.lerp(smoothLook, Math.min(1, dt * 10.0));
+    camera.position.lerp(smoothCam, Math.min(1, dt * 8.5));
+    controls.target.lerp(smoothLook, Math.min(1, dt * 11.0));
     camera.lookAt(controls.target);
 
     // Subtle banked camera roll INTO hard carves in Chase Cam (Cold Smoke feel!)
@@ -520,14 +539,14 @@ function animateResort(now) {
     } else if (activeChapter === 2 && autonomousRiders.riders[0]) {
       const r = autonomousRiders.riders[0];
       const desiredT = r.pos;
-      const desiredP = new THREE.Vector3(desiredT.x - 11.5, desiredT.y + 7.5, desiredT.z + 11.5);
-      atmosphere.focusShadowOn(desiredT, 72);
+      const desiredP = new THREE.Vector3(desiredT.x - 1.85, desiredT.y + 1.15, desiredT.z + 1.85);
+      atmosphere.focusShadowOn(desiredT, 18);
       if (r.justWrapped) {
         camera.position.copy(desiredP);
         controls.target.copy(desiredT);
       } else {
-        camera.position.lerp(desiredP, Math.min(1, dt * 3.5));
-        controls.target.lerp(desiredT, Math.min(1, dt * 5.0));
+        camera.position.lerp(desiredP, Math.min(1, dt * 4.5));
+        controls.target.lerp(desiredT, Math.min(1, dt * 6.0));
       }
     }
     controls.update();
@@ -576,7 +595,7 @@ async function ensureRevelstokeInitialized() {
     controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.06;
-    controls.minDistance = 12;
+    controls.minDistance = 2.0;
     controls.maxDistance = 1650;
     controls.maxPolarAngle = Math.PI * 0.485;
 

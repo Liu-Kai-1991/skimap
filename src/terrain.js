@@ -17,6 +17,7 @@ import {
   isInsideBlock,
   isNearBuilding,
   metersToWorldXZ,
+  registerTerrainMeshGrid,
 } from './worldData.js';
 
 function clamp(v, lo, hi) {
@@ -794,8 +795,9 @@ function buildLiftLineAndOffPisteFeatures() {
           const my = getElevation(mx, mz);
           const n = getTerrainNormal(mx, mz, 0.9);
           const yaw = Math.atan2(n.x, n.z) + (rng() - 0.5) * 0.45;
-          const sr = 0.72 + rng() * 0.58;
-          const sh = 0.78 + rng() * 0.68;
+          // True 1:1 alpine ski mogul size (~2.5-3.8 m wide, ~0.6-1.0 m tall!)
+          const sr = (0.72 + rng() * 0.58) * 0.54;
+          const sh = (0.78 + rng() * 0.68) * 0.54;
           mogulTransforms.push({ x: mx, y: my, z: mz, nx: n.x, ny: n.y, nz: n.z, yaw, sr, sh });
         }
 
@@ -869,8 +871,8 @@ function buildLiftLineAndOffPisteFeatures() {
       const my = getElevation(mx, mz);
       const n = getTerrainNormal(mx, mz, 0.9);
       const yaw = Math.atan2(n.x, n.z) + (rng() - 0.5) * 0.5;
-      const sr = 0.68 + rng() * 0.55;
-      const sh = 0.65 + rng() * 0.62;
+      const sr = (0.68 + rng() * 0.55) * 0.54;
+      const sh = (0.65 + rng() * 0.62) * 0.54;
       mogulTransforms.push({ x: mx, y: my, z: mz, nx: n.x, ny: n.y, nz: n.z, yaw, sr, sh });
     }
   }
@@ -1009,11 +1011,15 @@ export function createTerrain() {
   geo.rotateX(-Math.PI / 2);
 
   const pos = geo.attributes.position;
+  const meshHeights = new Float32Array(pos.count);
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
     const z = pos.getZ(i);
-    pos.setY(i, getElevation(x, z));
+    const y = getElevation(x, z);
+    pos.setY(i, y);
+    meshHeights[i] = y;
   }
+  registerTerrainMeshGrid(meshHeights, segX, segZ);
   geo.computeVertexNormals();
 
   const { maskTex, detailTex, fallbackTex } = buildFeatureAndFallbackTextures();
